@@ -271,13 +271,48 @@ def m_ribs_rotated():
     return dom, p, info
 
 
+def m_mixed():
+    """Plates, planar trusses and a shell in a 160 x 100 x 100 box: base plate (6 mm), end wall at x = 0 (6 mm),
+    a Warren truss of rods (r 3) standing on the base plate in each face plane y = 3 and y = 97 (top chord at
+    z = 80), and a cylindrical roof shell (3 mm, axis along y) from the wall top over to x = 150. Expected: 11 with
+    plates, rods and a shell (structures: 2 plates, 2 planar trusses, 1 shell)."""
+    S, r = 6.0, 3.0
+    part = box(160, 100, S).union(box(S, 100, 86))
+    for y in (3.0, 97.0):
+        bot = [(6.0 + 36 * k, y, S) for k in range(5)]
+        top = [(24.0 + 36 * k, y, 80.0) for k in range(4)]
+        rods = [rod((3, y, 80), (152, y, 80), r)]                 # into the wall; past the last node
+        for k in range(4):
+            rods += [rod(bot[k], top[k], r), rod(top[k], bot[k + 1], r)]
+        nodes = [sphere(1.5 * r).translate(cq.Vector(*p)) for p in top + [(150.5, y, 80)]]
+        for s_ in rods + nodes:                                    # one at a time, checked (OCC fails on
+            v0 = part.val().Volume()                               # coincident end caps)
+            part = part.union(cq.Workplane().add(s_))
+            assert part.val().Volume() > v0, 'union failed'
+    part = cq.Workplane().add(part.val().Solids()[0] if len(part.val().Solids()) == 1 else part.val())
+    # roof: arc through (6, 80), (78, 97), (150, 80) in x-z, 3 mm thick, along y
+    c, s_ = 72.0, 17.0
+    R = (c * c + s_ * s_) / (2 * s_)
+    zc = 97.0 - R
+    outer = cq.Solid.makeCylinder(R, 100, cq.Vector(78, 0, zc), cq.Vector(0, 1, 0))
+    inner = cq.Solid.makeCylinder(R - 3, 100, cq.Vector(78, 0, zc), cq.Vector(0, 1, 0))
+    roof = cq.Workplane().add(outer.cut(inner)).intersect(box(144, 100, 20, 6, 0, 78))
+    part = part.union(roof)
+    part = part.val().intersect(box(160, 100, 100).val())
+    assert part.Volume() > 0 and len(part.Solids()) == 1, 'mixed model: %d solids' % len(part.Solids())
+    return box(160, 100, 100), part, dict(
+        regions=['base plate 6', 'end wall 6', '2 planar Warren trusses (rods r 3) in y = 3 and y = 97',
+                 'cylindrical roof shell 3 mm'],
+        structures=dict(plates=2, planar_trusses=2, shells=1))
+
+
 MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield', m_height),
           (4, 'sandwich', m_sandwich), (5, 'axisymmetric', m_axisym), (6, 'plates', m_plates),
           (7, 'rodframe', m_frame), (8, 'curvedrods', m_curved), (9, 'shell', m_shell), (10, 'mass', m_mass),
           (11, 'hybrid', m_hybrid), (1, 'spokes', m_spokes), (2, 'ribs', m_ribs),
           (6, 'flanges_wt2', lambda: flange_frame(2.0)), (11, 'squarebars', lambda: flange_frame(1.0, 1.0, 10.0))] + \
     [(1, 'extrude_tilt%d' % a, sheared(m_extrude, a)) for a in (10, 20, 30, 45)] + \
-    [(2, 'ribs_rot30', m_ribs_rotated)]
+    [(2, 'ribs_rot30', m_ribs_rotated), (11, 'mixed', m_mixed)]
 
 
 def main():

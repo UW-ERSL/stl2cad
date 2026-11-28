@@ -210,7 +210,8 @@ w / t >= 1.5. The method and every threshold are in the module docstring.
 `testbed/exact_models.py` writes exact CadQuery models with `truth.json` (type, and patterns where present) to
 ../testbed/exact; `testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
 resolution 150 and 300); a model with a "direction" in truth.json must be found along it within 2 deg. Includes
-extrusions tilted 10-45 deg in a box and a rotated row of ribs. Current: 20 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
+extrusions tilted 10-45 deg in a box, a rotated row of ribs, and a mixed part (2 plates, 2 planar rod trusses,
+a cylindrical roof shell). Current: 21 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
 circular plate, knuckle 1 and stools 1, 2 as labelled; knuckle 2 (domain minus a through cut with thinned arms,
 cut IoU 0.74) reads as hybrid.
 
@@ -236,3 +237,11 @@ frame). Changes the noise forced: extrude by the interior column fill (core full
 axisymmetry contrast against the other axes, rod curvature as sagitta / length, joints left out of the shares,
 hybrid by share or by proper rods, thick members by elongation and section (fitted on five shapes), robust TO
 directions (faces near the domain boundary left out, axis re-estimated from the faces normal to it).
+
+Mixed part (2026-11-28, `11_mixed`): type 11 in all 8 clean and 6 noise variants, but from the plates and the
+shell: rods get 1-6 % against about 18 % in the model. The truss diagonals are found as short rod pieces, the top
+chords merge with the roof edge into shell, and the nodes are joints. Plates come out as 3-9 segments, the shell as
+1-3. Fixes made on the way: medial samples must be >= 0.6 of the deepest point within 2 voxels (60 % of a thin
+rod's ridge points sat one voxel inside the surface), a rod's share is at most 2 x its own volume pi r^2 L, a rod
+shorter than 2 diameters is a mass. Missing: a structure layer that groups coplanar rods and joints into a planar
+truss, connected flat plates into a plate assembly, and curved plates into a shell.

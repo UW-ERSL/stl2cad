@@ -42,9 +42,10 @@ Every test is computed and reported with its threshold; the type follows from al
   section is flattened (s3 / s2 < BAR_T, w / t >= 1.5, for a long segment; < STUB_BAR_T for a stubby one),
   else a rod when length >= ROD_LT x width; a rod is curved when the sagitta of a quadratic
   fit of its medial points over its length >= CURVE (noise and the iso level change a rod's radius, not its bend);
+  a rod segment shorter than STUB_ROD diameters is a mass;
   a plate is a shell when not flat (analyze.FLAT). Joints (nodes, junctions, a mass smaller than the members it
-  touches) are left out of the shares (the TO filter grows them); fragments under FOLD count with their largest
-  member neighbour; retained regions are left out.
+  touches) are left out of the shares (the TO filter grows them); a rod's share is at most ROD_CAP x its own
+  volume pi r^2 L; fragments under FOLD count with their largest member neighbour; retained regions are left out.
   Shares of rod 7, curved rod 8, plate 6, shell 9, mass 10: the largest kind's type, unless another kind has a
   share >= HYBRID_SHARE, or >= HYBRID_MIN in two or more proper rods (length >= ROD_LT x thickness): 11.
 
@@ -75,12 +76,15 @@ HEIGHT = (0.95, 0.9)            # one, centred or anchored
 STEPPED = 0.9           # stepped (2): this share of the columns within 1 voxel of 3 depth levels; under TO
                         # filtering 2 and 3 overlap (a ramp at each step), so 2 is reported, not relied on
 TWO = 0.6
+ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
+STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
 CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
 HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
 HYBRID_MIN = 0.05       # ... or this share in two or more proper rods (thin rods: 0.08 of a plate + rods part)
 ROD_LT = 5.0            # a proper rod: length >= this x thickness
 FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
 SAMPLES = 3000
+RIDGE_DEPTH = 0.6       # a medial sample's depth >= this x the largest depth within 2 voxels
 ROD_T = 0.45            # s2 / s1 below this: rod
 PLATE_T = 0.45          # else s3 / s2 below this: plate (0.67, w / t >= 1.5, put plate noise at rod junctions)
 PATTERN = 0.9           # a pattern's copies map this share of the TO onto the TO
@@ -307,7 +311,8 @@ def _local_shape(V, K, rng):
     from scipy.spatial import cKDTree
     DT = ndi.distance_transform_edt(np.pad(V, 1))[1:-1, 1:-1, 1:-1]
     ridge = V & (DT >= ndi.maximum_filter(DT, 3) - analyze.RIDGE_TOL) & (DT >= 1.0) & ~K
-    R = np.argwhere(ridge)
+    ridge &= DT >= RIDGE_DEPTH * ndi.maximum_filter(DT, 5)  # points next to the surface beside a deeper axis are
+    R = np.argwhere(ridge)                                  # spurious (60 % of a 3-voxel rod's ridge points)
     if len(R) == 0:
         return None
     if len(R) > SAMPLES:
@@ -353,7 +358,12 @@ def segments3d(V, D, lo, h, diag, seed=0):
     segs = analyze.describe(L, info, V, D, sh, lo, h)
     DT = sh['DT']
     ridge = V & (DT >= ndi.maximum_filter(DT, 3) - analyze.RIDGE_TOL) & (DT >= 1.0)
+    ridge &= DT >= RIDGE_DEPTH * ndi.maximum_filter(DT, 5)  # (as in local_shape)
     rl, rp, rr = L[ridge], np.argwhere(ridge) * h, DT[ridge] * h
+    vol = float(V.sum()) * h ** 3
+    for s in segs:                           # a rod's own volume pi r^2 L (also when too few medial points to fit)
+        if s['kind'] in ('rod', 'curved rod') and s.get('length') and s.get('thickness'):
+            s['geom_share'] = round(math.pi * (s['thickness'] / 2) ** 2 * s['length'] / vol, 4)
     for s in segs:                           # an elongated mass segment is a thick member: a bar (plate when its
         if s['kind'] != 'mass':              # section is flattened) or a rod
             continue
@@ -385,6 +395,11 @@ def segments3d(V, D, lo, h, diag, seed=0):
         d = (P - c) - np.outer(t, a)
         if len(t) < 8 or np.ptp(t) <= 0:
             continue
+        if np.ptp(t) < STUB_ROD * 2 * float(np.median(r)):   # shorter than STUB_ROD diameters: a mass, not a rod
+            s['kind'] = 'mass'
+            s['stub'] = True
+            continue
+        s['geom_share'] = round(float(math.pi * np.median(r) ** 2 * np.ptp(t) / vol), 4)
         T = np.stack([np.ones_like(t), t, t * t], 1)
         b2 = np.linalg.lstsq(T, d, rcond=None)[0][2]
         sag = float(np.linalg.norm(b2) * (np.ptp(t) / 2) ** 2)
@@ -414,8 +429,11 @@ def decide_3d(segs):
             k = s['joins']
         eff[s['id']] = k
     share = {}
-    for i, k in eff.items():
-        share[k] = share.get(k, 0) + by[i]['share']
+    for i, k in eff.items():                 # a rod: at most its own volume (pi r^2 L), not the voxels nearest it
+        v = by[i]['share']
+        if k in ('rod', 'curved rod') and 'geom_share' in by[i]:
+            v = min(v, ROD_CAP * by[i]['geom_share'])
+        share[k] = share.get(k, 0) + v
     tot = sum(share.values())
     if tot == 0:
         return 10, 'retained regions only', {}

@@ -1,7 +1,7 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "mass 83 %, shell 10 %, plate 6 %",
+ "reason": "mass 82 %, plate 15 %, shell 3 %",
  "direction": null,
  "frame": {
   "R": [
@@ -184,20 +184,20 @@
   }
  ],
  "shares": {
-  "mass": 0.832,
-  "shell": 0.105,
-  "plate": 0.062
+  "mass": 0.818,
+  "plate": 0.154,
+  "shell": 0.028
  },
  "segments": [
   {
    "id": 1,
    "type": "retained",
-   "share": 0.355,
+   "share": 0.353,
    "face_contact": 1.0,
    "neighbours": [
     5,
     6,
-    9
+    10
    ],
    "thickness": 0.3451,
    "kind": "retained"
@@ -205,64 +205,65 @@
   {
    "id": 2,
    "type": "plate",
-   "share": 0.05,
-   "face_contact": 0.51,
+   "share": 0.049,
+   "face_contact": 0.52,
    "neighbours": [
-    9
+    8,
+    10
    ],
    "thickness": 0.1725,
    "normal": [
-    -0.097,
-    0.008,
-    0.995
+    -0.09,
+    0.009,
+    0.996
    ],
-   "flatness": 0.209,
-   "kind": "shell"
+   "flatness": 0.163,
+   "kind": "plate"
   },
   {
    "id": 3,
    "type": "plate",
-   "share": 0.016,
-   "face_contact": 0.55,
+   "share": 0.029,
+   "face_contact": 0.52,
+   "neighbours": [
+    8,
+    10
+   ],
+   "thickness": 0.1725,
+   "normal": [
+    0.003,
+    -0.5,
+    0.866
+   ],
+   "flatness": 0.16,
+   "kind": "plate"
+  },
+  {
+   "id": 4,
+   "type": "plate",
+   "share": 0.017,
+   "face_contact": 0.56,
    "neighbours": [
     9,
     10
    ],
    "thickness": 0.122,
    "normal": [
-    0.03,
+    0.025,
     0.532,
     0.846
    ],
-   "flatness": 0.236,
+   "flatness": 0.255,
    "kind": "shell"
-  },
-  {
-   "id": 4,
-   "type": "plate",
-   "share": 0.026,
-   "face_contact": 0.51,
-   "neighbours": [
-    8,
-    9
-   ],
-   "thickness": 0.1725,
-   "normal": [
-    0.007,
-    -0.517,
-    0.856
-   ],
-   "flatness": 0.158,
-   "kind": "plate"
   },
   {
    "id": 5,
    "type": "plate",
    "share": 0.005,
-   "face_contact": 0.96,
+   "face_contact": 0.97,
    "neighbours": [
     1,
-    9
+    10
    ],
    "thickness": 0.3451,
    "normal": [
@@ -276,57 +277,70 @@
   {
    "id": 6,
    "type": "plate",
-   "share": 0.005,
-   "face_contact": 0.89,
+   "share": 0.006,
+   "face_contact": 0.93,
    "neighbours": [
     1,
-    9
+    10
    ],
    "thickness": 0.3228,
    "normal": [
-    0.113,
-    0.994,
-    -0.01
+    0.086,
+    0.996,
+    0.003
    ],
-   "flatness": 0.039,
+   "flatness": 0.047,
    "kind": "plate"
   },
   {
    "id": 7,
    "type": "plate",
-   "share": 0.003,
-   "face_contact": 0.53,
+   "share": 0.004,
+   "face_contact": 0.57,
    "neighbours": [
-    9
+    10
    ],
    "thickness": 0.244,
    "normal": [
-    0.465,
-    0.009,
-    0.885
+    0.474,
+    -0.014,
+    0.88
    ],
-   "flatness": 0.059,
+   "flatness": 0.066,
    "kind": "plate"
   },
   {
    "id": 8,
    "type": "blob",
-   "share": 0.009,
-   "face_contact": 0.75,
+   "share": 0.034,
+   "face_contact": 0.55,
    "neighbours": [
-    4,
-    9
+    2,
+    3
    ],
-   "thickness": 0.1725,
-   "kind": "mass",
-   "elongation": 0.386,
-   "section": 0.953
+   "thickness": 0.1494,
+   "kind": "junction",
+   "joins": "plate"
   },
   {
    "id": 9,
    "type": "blob",
-   "share": 0.521,
-   "face_contact": 0.58,
+   "share": 0.011,
+   "face_contact": 0.69,
+   "neighbours": [
+    4,
+    10
+   ],
+   "thickness": 0.1725,
+   "kind": "mass",
+   "elongation": 0.513,
+   "section": 0.759
+  },
+  {
+   "id": 10,
+   "type": "blob",
+   "share": 0.493,
+   "face_contact": 0.59,
    "neighbours": [
     1,
     2,
@@ -335,29 +349,14 @@
     5,
     6,
     7,
-    8,
-    10
-   ],
-   "thickness": 0.2588,
-   "kind": "mass",
-   "elongation": 0.356,
-   "section": 0.874
-  },
-  {
-   "id": 10,
-   "type": "blob",
-   "share": 0.009,
-   "face_contact": 0.74,
-   "neighbours": [
-    3,
     9
    ],
-   "thickness": 0.1725,
+   "thickness": 0.3111,
    "kind": "mass",
-   "elongation": 0.546,
-   "section": 0.685
+   "elongation": 0.353,
+   "section": 0.763
   }
  ],
- "seconds": 12.5,
+ "seconds": 16.1,
  "case": "../casestudies/GEGrabCAD"
 }

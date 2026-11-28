@@ -1,7 +1,7 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "shell 74 %, curved rod 18 %, rod 9 %",
+ "reason": "shell 77 %, curved rod 14 %, mass 6 %, rod 4 %",
  "direction": null,
  "frame": {
   "R": [
@@ -195,103 +195,266 @@
   }
  ],
  "shares": {
-  "shell": 0.737,
-  "rod": 0.086,
-  "curved rod": 0.177
+  "shell": 0.772,
+  "curved rod": 0.136,
+  "rod": 0.035,
+  "mass": 0.058
  },
  "segments": [
   {
    "id": 2,
    "type": "rod",
-   "share": 0.014,
-   "face_contact": 0.15,
+   "share": 0.017,
+   "face_contact": 0.42,
    "neighbours": [
-    30,
-    44
+    16,
+    45
    ],
    "thickness": 0.0075,
    "axis": [
-    0.373,
-    0.756,
-    0.538
+    0.491,
+    0.69,
+    0.532
    ],
-   "length": 0.0158,
-   "straightness": 0.07,
+   "length": 0.018,
+   "straightness": 0.06,
    "kind": "curved rod",
-   "taper": 1.06,
-   "sagitta": 0.0009,
-   "curvature": 0.0543
+   "taper": 1.15,
+   "geom_share": 0.011,
+   "sagitta": 0.0014,
+   "curvature": 0.0798
   },
   {
    "id": 3,
    "type": "rod",
-   "share": 0.016,
-   "face_contact": 0.07,
+   "share": 0.013,
+   "face_contact": 0.17,
    "neighbours": [
-    49,
-    51
+    47,
+    48
    ],
    "thickness": 0.0083,
    "axis": [
-    -0.103,
-    0.682,
-    0.724
+    -0.188,
+    0.692,
+    0.697
    ],
-   "length": 0.0129,
-   "straightness": 0.123,
-   "kind": "curved rod",
-   "taper": 1.13,
-   "sagitta": 0.0012,
-   "curvature": 0.089
+   "length": 0.0112,
+   "straightness": 0.156,
+   "kind": "mass",
+   "taper": 1.1,
+   "geom_share": 0.0084,
+   "stub": true
   },
   {
    "id": 4,
    "type": "rod",
    "share": 0.02,
-   "face_contact": 0.16,
+   "face_contact": 0.2,
    "neighbours": [
-    65,
-    66
+    60,
+    61
    ],
    "thickness": 0.0079,
    "axis": [
-    0.041,
-    0.704,
-    0.709
+    0.033,
+    0.706,
+    0.707
    ],
    "length": 0.0167,
    "straightness": 0.091,
-   "kind": "rod",
-   "taper": 1.07,
-   "sagitta": 0.0006,
-   "curvature": 0.0358
+   "kind": "curved rod",
+   "taper": 1.1,
+   "geom_share": 0.0114,
+   "sagitta": 0.0007,
+   "curvature": 0.0442
   },
   {
    "id": 5,
    "type": "rod",
-   "share": 0.005,
-   "face_contact": 0.43,
+   "share": 0.006,
+   "face_contact": 0.44,
    "neighbours": [
-    34,
-    64
+    35,
+    38
    ],
    "thickness": 0.0036,
    "axis": [
-    0.242,
-    0.561,
-    0.792
+    0.261,
+    0.604,
+    0.753
    ],
-   "length": 0.0244,
-   "straightness": 0.039,
+   "length": 0.0273,
+   "straightness": 0.052,
    "kind": "rod",
-   "taper": 1.56,
-   "sagitta": 0.0003,
-   "curvature": 0.0133
+   "taper": 1.2,
+   "geom_share": 0.0039,
+   "sagitta": 0.0004,
+   "curvature": 0.0142
   },
   {
    "id": 6,
    "type": "rod",
-   "share": 0.013,
+   "share": 0.016,
+   "face_contact": 0.36,
+   "neighbours": [
+    35,
+    38
+   ],
+   "thickness": 0.0054,
+   "axis": [
+    0.18,
+    0.629,
+    0.757
+   ],
+   "length": 0.0294,
+   "straightness": 0.05,
+   "kind": "rod",
+   "taper": 1.17,
+   "geom_share": 0.0095,
+   "sagitta": 0.0002,
+   "curvature": 0.0081
+  },
+  {
+   "id": 7,
+   "type": "rod",
+   "share": 0.014,
+   "face_contact": 0.14,
+   "neighbours": [
+    33,
+    46
+   ],
+   "thickness": 0.0075,
+   "axis": [
+    0.447,
+    -0.613,
+    0.651
+   ],
+   "length": 0.0208,
+   "straightness": 0.061,
+   "kind": "curved rod",
+   "taper": 1.97,
+   "geom_share": 0.0111,
+   "sagitta": 0.0022,
+   "curvature": 0.1198
+  },
+  {
+   "id": 8,
+   "type": "rod",
+   "share": 0.005,
+   "face_contact": 0.44,
+   "neighbours": [
+    36,
+    39
+   ],
+   "thickness": 0.0036,
+   "axis": [
+    0.65,
+    -0.263,
+    0.713
+   ],
+   "length": 0.0258,
+   "straightness": 0.059,
+   "kind": "curved rod",
+   "taper": 1.37,
+   "geom_share": 0.0037,
+   "sagitta": 0.0011,
+   "curvature": 0.0425
+  },
+  {
+   "id": 9,
+   "type": "rod",
+   "share": 0.014,
+   "face_contact": 0.39,
+   "neighbours": [
+    36,
+    39
+   ],
+   "thickness": 0.0054,
+   "axis": [
+    0.592,
+    -0.188,
+    0.784
+   ],
+   "length": 0.0286,
+   "straightness": 0.041,
+   "kind": "rod",
+   "taper": 1.05,
+   "geom_share": 0.0089,
+   "sagitta": 0.0006,
+   "curvature": 0.0212
+  },
+  {
+   "id": 10,
+   "type": "rod",
+   "share": 0.02,
+   "face_contact": 0.17,
+   "neighbours": [
+    53,
+    57
+   ],
+   "thickness": 0.0083,
+   "axis": [
+    0.737,
+    -0.001,
+    0.675
+   ],
+   "length": 0.0199,
+   "straightness": 0.113,
+   "kind": "curved rod",
+   "taper": 1.27,
+   "geom_share": 0.0136,
+   "sagitta": 0.0018,
+   "curvature": 0.1044
+  },
+  {
+   "id": 11,
+   "type": "rod",
+   "share": 0.014,
+   "face_contact": 0.25,
+   "neighbours": [
+    52,
+    56
+   ],
+   "thickness": 0.0085,
+   "axis": [
+    0.755,
+    -0.174,
+    0.632
+   ],
+   "length": 0.0113,
+   "straightness": 0.139,
+   "kind": "mass",
+   "taper": 1.06,
+   "geom_share": 0.0089,
+   "stub": true
+  },
+  {
+   "id": 12,
+   "type": "rod",
+   "share": 0.012,
+   "face_contact": 0.12,
+   "neighbours": [
+    54,
+    58
+   ],
+   "thickness": 0.0075,
+   "axis": [
+    0.744,
+    -0.398,
+    0.538
+   ],
+   "length": 0.0136,
+   "straightness": 0.086,
+   "kind": "mass",
+   "taper": 1.14,
+   "geom_share": 0.0084,
+   "stub": true
+  },
+  {
+   "id": 13,
+   "type": "rod",
+   "share": 0.015,
    "face_contact": 0.36,
    "neighbours": [
     34,
@@ -299,1003 +462,744 @@
    ],
    "thickness": 0.0054,
    "axis": [
-    0.191,
-    0.608,
-    0.771
+    -0.173,
+    -0.619,
+    0.766
    ],
-   "length": 0.0248,
-   "straightness": 0.056,
-   "kind": "rod",
-   "taper": 1.16,
-   "sagitta": 0.0002,
-   "curvature": 0.0085
-  },
-  {
-   "id": 7,
-   "type": "rod",
-   "share": 0.018,
-   "face_contact": 0.14,
-   "neighbours": [
-    36,
-    54,
-    57
-   ],
-   "thickness": 0.0075,
-   "axis": [
-    0.711,
-    -0.005,
-    -0.703
-   ],
-   "length": 0.0147,
-   "straightness": 0.117,
+   "length": 0.0283,
+   "straightness": 0.045,
    "kind": "rod",
    "taper": 1.03,
-   "sagitta": 0.0005,
-   "curvature": 0.0308
-  },
-  {
-   "id": 8,
-   "type": "rod",
-   "share": 0.016,
-   "face_contact": 0.11,
-   "neighbours": [
-    31,
-    35
-   ],
-   "thickness": 0.0075,
-   "axis": [
-    0.724,
-    -0.395,
-    -0.565
-   ],
-   "length": 0.0218,
-   "straightness": 0.046,
-   "kind": "rod",
-   "taper": 1.06,
-   "sagitta": 0.0003,
-   "curvature": 0.0158
-  },
-  {
-   "id": 9,
-   "type": "rod",
-   "share": 0.008,
-   "face_contact": 0.46,
-   "neighbours": [
-    52
-   ],
-   "thickness": 0.0083,
-   "axis": [
-    0.77,
-    0.366,
-    -0.523
-   ],
-   "length": 0.0123,
-   "straightness": 0.157,
-   "kind": "curved rod",
-   "taper": 3.05,
-   "sagitta": 0.0011,
-   "curvature": 0.0858
-  },
-  {
-   "id": 10,
-   "type": "rod",
-   "share": 0.009,
-   "face_contact": 0.33,
-   "neighbours": [
-    35,
-    37
-   ],
-   "thickness": 0.0054,
-   "axis": [
-    -0.675,
-    -0.191,
-    0.712
-   ],
-   "length": 0.0207,
-   "straightness": 0.055,
-   "kind": "rod",
-   "taper": 1.07,
+   "geom_share": 0.0091,
    "sagitta": 0.0007,
-   "curvature": 0.0348
-  },
-  {
-   "id": 11,
-   "type": "rod",
-   "share": 0.01,
-   "face_contact": 0.37,
-   "neighbours": [
-    39,
-    40
-   ],
-   "thickness": 0.0054,
-   "axis": [
-    -0.614,
-    0.179,
-    0.769
-   ],
-   "length": 0.0211,
-   "straightness": 0.054,
-   "kind": "rod",
-   "taper": 1.02,
-   "sagitta": 0.0005,
-   "curvature": 0.025
-  },
-  {
-   "id": 12,
-   "type": "rod",
-   "share": 0.006,
-   "face_contact": 0.45,
-   "neighbours": [
-    39,
-    40
-   ],
-   "thickness": 0.0018,
-   "axis": [
-    -0.533,
-    0.233,
-    0.814
-   ],
-   "length": 0.0332,
-   "straightness": 0.041,
-   "kind": "rod",
-   "taper": 2.45,
-   "sagitta": 0.0011,
-   "curvature": 0.0332
-  },
-  {
-   "id": 13,
-   "type": "rod",
-   "share": 0.009,
-   "face_contact": 0.39,
-   "neighbours": [
-    50,
-    55
-   ],
-   "thickness": 0.0051,
-   "axis": [
-    0.615,
-    0.368,
-    0.697
-   ],
-   "length": 0.0169,
-   "straightness": 0.08,
-   "kind": "rod",
-   "taper": 1.0,
-   "sagitta": 0.0005,
-   "curvature": 0.0309
+   "curvature": 0.0258
   },
   {
    "id": 14,
    "type": "rod",
-   "share": 0.012,
-   "face_contact": 0.39,
+   "share": 0.007,
+   "face_contact": 0.41,
    "neighbours": [
-    35,
-    38,
-    56
+    34,
+    37
    ],
-   "thickness": 0.0054,
+   "thickness": 0.0036,
    "axis": [
-    0.598,
-    -0.186,
-    0.78
+    -0.285,
+    -0.577,
+    0.766
    ],
-   "length": 0.0243,
-   "straightness": 0.046,
+   "length": 0.0306,
+   "straightness": 0.043,
    "kind": "rod",
-   "taper": 1.0,
-   "sagitta": 0.0009,
-   "curvature": 0.039
+   "taper": 2.01,
+   "geom_share": 0.0044,
+   "sagitta": 0.0003,
+   "curvature": 0.0096
   },
   {
    "id": 15,
    "type": "rod",
-   "share": 0.016,
-   "face_contact": 0.21,
+   "share": 0.026,
+   "face_contact": 0.18,
    "neighbours": [
-    57,
-    60
+    39,
+    47
    ],
-   "thickness": 0.0083,
+   "thickness": 0.0075,
    "axis": [
-    0.705,
-    0.031,
-    0.709
+    0.039,
+    0.722,
+    -0.691
    ],
-   "length": 0.0133,
-   "straightness": 0.124,
+   "length": 0.0256,
+   "straightness": 0.076,
    "kind": "curved rod",
-   "taper": 1.03,
-   "sagitta": 0.0021,
-   "curvature": 0.1589
+   "taper": 1.34,
+   "geom_share": 0.0155,
+   "sagitta": 0.0012,
+   "curvature": 0.049
   },
   {
    "id": 16,
    "type": "rod",
-   "share": 0.012,
-   "face_contact": 0.04,
+   "share": 0.013,
+   "face_contact": 0.2,
    "neighbours": [
-    52,
-    61
+    2,
+    49
    ],
-   "thickness": 0.0085,
+   "thickness": 0.0075,
    "axis": [
-    0.652,
-    -0.191,
-    0.733
+    0.595,
+    0.566,
+    -0.57
    ],
-   "length": 0.0116,
-   "straightness": 0.13,
+   "length": 0.0152,
+   "straightness": 0.083,
    "kind": "curved rod",
-   "taper": 1.12,
+   "taper": 1.74,
+   "geom_share": 0.0094,
    "sagitta": 0.0006,
-   "curvature": 0.0543
+   "curvature": 0.0407
   },
   {
    "id": 17,
    "type": "rod",
-   "share": 0.013,
-   "face_contact": 0.39,
+   "share": 0.018,
+   "face_contact": 0.11,
    "neighbours": [
-    32,
-    46
+    35,
+    59
    ],
-   "thickness": 0.0054,
+   "thickness": 0.0075,
    "axis": [
-    -0.175,
-    -0.632,
-    0.755
+    0.426,
+    0.677,
+    -0.601
    ],
-   "length": 0.0268,
-   "straightness": 0.047,
-   "kind": "rod",
-   "taper": 1.03,
-   "sagitta": 0.0009,
-   "curvature": 0.0344
+   "length": 0.0207,
+   "straightness": 0.063,
+   "kind": "curved rod",
+   "taper": 1.0,
+   "geom_share": 0.0126,
+   "sagitta": 0.001,
+   "curvature": 0.0486
   },
   {
    "id": 18,
    "type": "rod",
-   "share": 0.006,
-   "face_contact": 0.38,
+   "share": 0.019,
+   "face_contact": 0.11,
    "neighbours": [
-    32,
-    50
+    37,
+    51,
+    52
    ],
-   "thickness": 0.004,
+   "thickness": 0.0075,
    "axis": [
-    -0.292,
-    -0.508,
-    0.811
+    0.744,
+    0.066,
+    -0.665
    ],
-   "length": 0.0262,
-   "straightness": 0.044,
+   "length": 0.0163,
+   "straightness": 0.109,
    "kind": "curved rod",
-   "taper": 1.19,
-   "sagitta": 0.002,
-   "curvature": 0.0748
+   "taper": 1.1,
+   "geom_share": 0.0099,
+   "sagitta": 0.001,
+   "curvature": 0.0625
   },
   {
    "id": 19,
    "type": "rod",
-   "share": 0.018,
-   "face_contact": 0.05,
+   "share": 0.017,
+   "face_contact": 0.12,
    "neighbours": [
-    47,
-    51
+    33,
+    36
    ],
-   "thickness": 0.0079,
+   "thickness": 0.0075,
    "axis": [
-    -0.158,
-    -0.654,
-    0.739
+    0.689,
+    -0.441,
+    -0.575
    ],
-   "length": 0.017,
-   "straightness": 0.101,
+   "length": 0.0213,
+   "straightness": 0.056,
    "kind": "rod",
-   "taper": 1.19,
-   "sagitta": 0.0007,
-   "curvature": 0.0395
+   "taper": 1.23,
+   "geom_share": 0.0125,
+   "sagitta": 0.0005,
+   "curvature": 0.0248
   },
   {
    "id": 20,
    "type": "rod",
-   "share": 0.01,
-   "face_contact": 0.38,
+   "share": 0.008,
+   "face_contact": 0.37,
    "neighbours": [
-    33,
-    34
+    50,
+    53
    ],
-   "thickness": 0.0051,
+   "thickness": 0.0085,
    "axis": [
-    -0.238,
-    0.705,
-    -0.668
+    -0.092,
+    0.974,
+    -0.209
    ],
-   "length": 0.0194,
-   "straightness": 0.064,
-   "kind": "rod",
-   "taper": 1.07,
-   "sagitta": 0.0001,
-   "curvature": 0.0043
+   "length": 0.0076,
+   "straightness": 0.174,
+   "kind": "mass",
+   "taper": 1.06,
+   "geom_share": 0.006,
+   "stub": true
   },
   {
    "id": 21,
    "type": "rod",
-   "share": 0.006,
-   "face_contact": 0.36,
+   "share": 0.013,
+   "face_contact": 0.37,
    "neighbours": [
-    32,
-    45
+    40,
+    43
    ],
-   "thickness": 0.0051,
+   "thickness": 0.0054,
    "axis": [
-    -0.213,
-    0.58,
-    0.787
+    -0.601,
+    0.177,
+    0.779
    ],
-   "length": 0.0173,
-   "straightness": 0.068,
-   "kind": "curved rod",
-   "taper": 1.52,
-   "sagitta": 0.0011,
-   "curvature": 0.0664
+   "length": 0.0274,
+   "straightness": 0.044,
+   "kind": "rod",
+   "taper": 1.07,
+   "geom_share": 0.0088,
+   "sagitta": 0.0006,
+   "curvature": 0.0222
   },
   {
    "id": 22,
    "type": "rod",
-   "share": 0.008,
-   "face_contact": 0.37,
+   "share": 0.01,
+   "face_contact": 0.31,
    "neighbours": [
-    32,
+    36,
     38
    ],
-   "thickness": 0.0051,
+   "thickness": 0.0054,
    "axis": [
-    -0.369,
-    0.585,
-    0.722
+    -0.683,
+    -0.186,
+    0.706
    ],
-   "length": 0.0211,
-   "straightness": 0.072,
+   "length": 0.0233,
+   "straightness": 0.048,
    "kind": "rod",
-   "taper": 1.1,
-   "sagitta": 0.0002,
-   "curvature": 0.0097
+   "taper": 1.05,
+   "geom_share": 0.0075,
+   "sagitta": 0.0006,
+   "curvature": 0.0271
   },
   {
    "id": 23,
    "type": "rod",
-   "share": 0.011,
-   "face_contact": 0.1,
+   "share": 0.005,
+   "face_contact": 0.38,
    "neighbours": [
-    62,
-    67
+    40,
+    43
    ],
-   "thickness": 0.0075,
+   "thickness": 0.0036,
    "axis": [
-    -0.51,
-    0.574,
-    0.64
+    -0.537,
+    0.248,
+    0.806
    ],
-   "length": 0.0116,
-   "straightness": 0.085,
-   "kind": "curved rod",
-   "taper": 1.06,
-   "sagitta": 0.0006,
-   "curvature": 0.0524
+   "length": 0.0239,
+   "straightness": 0.047,
+   "kind": "rod",
+   "taper": 1.11,
+   "geom_share": 0.0032,
+   "sagitta": 0.0003,
+   "curvature": 0.0156
   },
   {
    "id": 24,
    "type": "rod",
    "share": 0.012,
-   "face_contact": 0.2,
+   "face_contact": 0.43,
    "neighbours": [
-    30,
-    53
+    37,
+    43
    ],
-   "thickness": 0.0075,
+   "thickness": 0.0051,
    "axis": [
-    -0.474,
-    -0.597,
-    0.648
+    0.61,
+    0.358,
+    0.707
    ],
-   "length": 0.0157,
-   "straightness": 0.077,
-   "kind": "curved rod",
-   "taper": 1.66,
-   "sagitta": 0.0015,
-   "curvature": 0.0987
+   "length": 0.0234,
+   "straightness": 0.07,
+   "kind": "rod",
+   "taper": 1.0,
+   "geom_share": 0.0067,
+   "sagitta": 0.0004,
+   "curvature": 0.019
   },
   {
    "id": 25,
    "type": "rod",
-   "share": 0.008,
-   "face_contact": 0.39,
+   "share": 0.006,
+   "face_contact": 0.28,
    "neighbours": [
-    35,
-    64
+    37,
+    43
    ],
-   "thickness": 0.0051,
+   "thickness": 0.004,
    "axis": [
-    -0.62,
-    -0.36,
-    0.697
+    0.715,
+    0.239,
+    0.657
    ],
-   "length": 0.0191,
-   "straightness": 0.066,
+   "length": 0.0236,
+   "straightness": 0.051,
    "kind": "rod",
-   "taper": 1.11,
-   "sagitta": 0.0001,
-   "curvature": 0.0077
+   "taper": 1.2,
+   "geom_share": 0.0051,
+   "sagitta": 0.0005,
+   "curvature": 0.0229
   },
   {
    "id": 26,
    "type": "rod",
-   "share": 0.013,
-   "face_contact": 0.09,
+   "share": 0.015,
+   "face_contact": 0.11,
    "neighbours": [
-    63,
-    68
+    55,
+    59
    ],
    "thickness": 0.0075,
    "axis": [
-    0.415,
-    0.65,
-    -0.637
+    0.653,
+    0.481,
+    0.585
    ],
-   "length": 0.0156,
-   "straightness": 0.071,
-   "kind": "curved rod",
-   "taper": 1.13,
-   "sagitta": 0.0006,
-   "curvature": 0.0408
+   "length": 0.0181,
+   "straightness": 0.069,
+   "kind": "rod",
+   "taper": 1.08,
+   "geom_share": 0.011,
+   "sagitta": 0.0007,
+   "curvature": 0.0395
   },
   {
    "id": 27,
    "type": "rod",
-   "share": 0.012,
-   "face_contact": 0.15,
+   "share": 0.01,
+   "face_contact": 0.37,
    "neighbours": [
-    31,
-    48
+    34,
+    39
    ],
-   "thickness": 0.0075,
+   "thickness": 0.0051,
    "axis": [
-    0.538,
-    -0.593,
-    0.599
+    -0.243,
+    0.693,
+    0.678
    ],
-   "length": 0.014,
-   "straightness": 0.086,
+   "length": 0.0266,
+   "straightness": 0.066,
    "kind": "curved rod",
-   "taper": 1.32,
-   "sagitta": 0.0008,
-   "curvature": 0.0573
+   "taper": 1.5,
+   "geom_share": 0.0072,
+   "sagitta": 0.001,
+   "curvature": 0.0401
   },
   {
    "id": 28,
    "type": "rod",
    "share": 0.01,
-   "face_contact": 0.17,
+   "face_contact": 0.41,
+   "neighbours": [
+    34,
+    39
+   ],
+   "thickness": 0.0051,
+   "axis": [
+    -0.371,
+    0.602,
+    0.707
+   ],
+   "length": 0.0249,
+   "straightness": 0.065,
+   "kind": "rod",
+   "taper": 1.19,
+   "geom_share": 0.0071,
+   "sagitta": 0.0002,
+   "curvature": 0.0084
+  },
+  {
+   "id": 29,
+   "type": "rod",
+   "share": 0.013,
+   "face_contact": 0.13,
    "neighbours": [
     58,
     62
    ],
    "thickness": 0.0075,
    "axis": [
-    0.822,
-    -0.368,
-    0.434
+    -0.522,
+    0.598,
+    0.608
    ],
-   "length": 0.0126,
-   "straightness": 0.075,
-   "kind": "curved rod",
-   "taper": 1.28,
-   "sagitta": 0.0006,
-   "curvature": 0.0513
-  },
-  {
-   "id": 29,
-   "type": "rod",
-   "share": 0.01,
-   "face_contact": 0.09,
-   "neighbours": [
-    59,
-    63
-   ],
-   "thickness": 0.0075,
-   "axis": [
-    0.589,
-    0.498,
-    0.637
-   ],
-   "length": 0.0116,
-   "straightness": 0.087,
+   "length": 0.0152,
+   "straightness": 0.066,
    "kind": "rod",
-   "taper": 1.07,
-   "sagitta": 0.0003,
-   "curvature": 0.0302
+   "taper": 1.1,
+   "geom_share": 0.0093,
+   "sagitta": 0.0005,
+   "curvature": 0.0321
   },
   {
    "id": 30,
    "type": "rod",
-   "share": 0.008,
-   "face_contact": 0.71,
+   "share": 0.006,
+   "face_contact": 0.43,
    "neighbours": [
-    2,
-    24
+    35,
+    40
    ],
-   "thickness": 0.0072,
+   "thickness": 0.004,
    "axis": [
-    0.589,
-    0.78,
-    0.213
+    0.389,
+    -0.601,
+    0.698
    ],
-   "length": 0.0082,
-   "straightness": 0.215,
-   "kind": "curved rod",
-   "taper": 1.01,
-   "sagitta": 0.004,
-   "curvature": 0.4925
+   "length": 0.021,
+   "straightness": 0.061,
+   "kind": "rod",
+   "taper": 1.02,
+   "geom_share": 0.0037,
+   "sagitta": 0.0003,
+   "curvature": 0.0129
   },
   {
    "id": 31,
    "type": "rod",
-   "share": 0.007,
-   "face_contact": 0.71,
+   "share": 0.01,
+   "face_contact": 0.4,
    "neighbours": [
-    8,
-    27
+    35,
+    40
    ],
-   "thickness": 0.0068,
+   "thickness": 0.0051,
    "axis": [
-    0.952,
-    -0.3,
-    -0.065
+    -0.25,
+    0.729,
+    -0.638
    ],
-   "length": 0.0098,
-   "straightness": 0.223,
-   "kind": "curved rod",
-   "taper": 1.75,
-   "sagitta": 0.002,
-   "curvature": 0.2049
+   "length": 0.0233,
+   "straightness": 0.055,
+   "kind": "rod",
+   "taper": 1.41,
+   "geom_share": 0.0066,
+   "sagitta": 0.0006,
+   "curvature": 0.0239
   },
   {
    "id": 32,
+   "type": "rod",
+   "share": 0.011,
+   "face_contact": 0.38,
+   "neighbours": [
+    36,
+    38
+   ],
+   "thickness": 0.0051,
+   "axis": [
+    -0.625,
+    -0.366,
+    0.689
+   ],
+   "length": 0.0272,
+   "straightness": 0.053,
+   "kind": "rod",
+   "taper": 1.1,
+   "geom_share": 0.0078,
+   "sagitta": 0.0009,
+   "curvature": 0.0347
+  },
+  {
+   "id": 33,
+   "type": "rod",
+   "share": 0.007,
+   "face_contact": 0.69,
+   "neighbours": [
+    7,
+    19
+   ],
+   "thickness": 0.0072,
+   "axis": [
+    -0.388,
+    0.894,
+    -0.223
+   ],
+   "length": 0.0108,
+   "straightness": 0.149,
+   "kind": "mass",
+   "taper": 1.25,
+   "geom_share": 0.0061,
+   "stub": true
+  },
+  {
+   "id": 34,
    "type": "plate",
-   "share": 0.047,
+   "share": 0.043,
    "face_contact": 0.47,
    "neighbours": [
-    17,
-    18,
-    21,
-    22,
+    13,
+    14,
+    27,
+    28,
     41,
-    44
+    45
    ],
    "thickness": 0.0036,
    "normal": [
-    0.992,
-    0.088,
+    0.994,
+    0.073,
     -0.088
    ],
    "flatness": 0.261,
    "kind": "shell"
   },
   {
-   "id": 33,
+   "id": 35,
    "type": "plate",
-   "share": 0.008,
-   "face_contact": 0.48,
-   "neighbours": [
-    20,
-    39
-   ],
-   "thickness": 0.0036,
-   "normal": [
-    0.858,
-    0.505,
-    -0.095
-   ],
-   "flatness": 0.193,
-   "kind": "plate"
-  },
-  {
-   "id": 34,
-   "type": "plate",
-   "share": 0.048,
-   "face_contact": 0.47,
+   "share": 0.049,
+   "face_contact": 0.45,
    "neighbours": [
     5,
     6,
-    20,
-    39,
-    43,
-    68
+    17,
+    30,
+    31,
+    42,
+    62
    ],
    "thickness": 0.0036,
    "normal": [
     0.99,
-    0.123,
-    0.073
+    0.1,
+    0.1
    ],
-   "flatness": 0.295,
-   "kind": "shell"
-  },
-  {
-   "id": 35,
-   "type": "plate",
-   "share": 0.042,
-   "face_contact": 0.44,
-   "neighbours": [
-    8,
-    10,
-    14,
-    25,
-    42,
-    56
-   ],
-   "thickness": 0.0036,
-   "normal": [
-    -0.068,
-    0.994,
-    -0.081
-   ],
-   "flatness": 0.271,
+   "flatness": 0.272,
    "kind": "shell"
   },
   {
    "id": 36,
    "type": "plate",
-   "share": 0.05,
-   "face_contact": 0.39,
+   "share": 0.044,
+   "face_contact": 0.45,
    "neighbours": [
-    7,
-    46,
-    49,
-    50,
-    54,
-    55
+    8,
+    9,
+    19,
+    22,
+    32,
+    44
    ],
    "thickness": 0.0036,
    "normal": [
-    -0.68,
-    0.697,
-    -0.227
+    -0.06,
+    0.996,
+    -0.073
    ],
-   "flatness": 0.357,
+   "flatness": 0.272,
    "kind": "shell"
   },
   {
    "id": 37,
    "type": "plate",
-   "share": 0.049,
-   "face_contact": 0.42,
+   "share": 0.052,
+   "face_contact": 0.4,
    "neighbours": [
-    6,
-    10,
-    61,
-    64,
-    65
+    13,
+    14,
+    18,
+    24,
+    25,
+    48,
+    51
    ],
    "thickness": 0.0036,
    "normal": [
-    0.714,
-    -0.657,
-    -0.241
+    0.693,
+    -0.689,
+    0.214
    ],
-   "flatness": 0.367,
+   "flatness": 0.38,
    "kind": "shell"
   },
   {
    "id": 38,
    "type": "plate",
-   "share": 0.047,
-   "face_contact": 0.43,
+   "share": 0.049,
+   "face_contact": 0.44,
    "neighbours": [
-    14,
+    5,
+    6,
     22,
-    45,
-    47,
-    52,
-    56
+    32,
+    57,
+    60
    ],
    "thickness": 0.0036,
    "normal": [
-    0.65,
-    0.741,
-    0.169
+    0.735,
+    -0.654,
+    -0.18
    ],
-   "flatness": 0.389,
+   "flatness": 0.383,
    "kind": "shell"
   },
   {
    "id": 39,
    "type": "plate",
-   "share": 0.049,
-   "face_contact": 0.41,
+   "share": 0.053,
+   "face_contact": 0.4,
    "neighbours": [
-    11,
-    12,
-    33,
-    34,
-    60,
-    66
+    8,
+    9,
+    15,
+    27,
+    28,
+    50
    ],
    "thickness": 0.004,
    "normal": [
-    0.706,
-    0.692,
-    -0.153
+    0.66,
+    0.726,
+    0.195
    ],
-   "flatness": 0.394,
+   "flatness": 0.387,
    "kind": "shell"
   },
   {
    "id": 40,
    "type": "plate",
-   "share": 0.05,
+   "share": 0.052,
    "face_contact": 0.42,
    "neighbours": [
-    11,
-    12,
-    53,
-    55,
-    58
+    21,
+    23,
+    30,
+    31,
+    56,
+    61
    ],
    "thickness": 0.0036,
    "normal": [
-    -0.12,
-    0.987,
-    0.108
+    0.688,
+    0.707,
+    -0.163
    ],
-   "flatness": 0.304,
+   "flatness": 0.395,
    "kind": "shell"
   },
   {
    "id": 41,
    "type": "plate",
-   "share": 0.006,
-   "face_contact": 0.05,
+   "share": 0.009,
+   "face_contact": 0.17,
    "neighbours": [
-    32,
-    48
+    34,
+    46
    ],
    "thickness": 0.0054,
    "normal": [
-    0.796,
-    0.415,
-    -0.44
+    0.81,
+    0.409,
+    -0.42
    ],
-   "flatness": 0.06,
+   "flatness": 0.067,
    "kind": "plate"
   },
   {
    "id": 42,
    "type": "plate",
-   "share": 0.007,
-   "face_contact": 0.15,
+   "share": 0.005,
+   "face_contact": 0.02,
    "neighbours": [
     35,
-    59
+    62
    ],
    "thickness": 0.0054,
    "normal": [
-    -0.372,
-    0.817,
-    -0.441
+    0.772,
+    0.459,
+    0.439
    ],
-   "flatness": 0.068,
+   "flatness": 0.051,
    "kind": "plate"
   },
   {
    "id": 43,
    "type": "plate",
-   "share": 0.006,
-   "face_contact": 0.11,
+   "share": 0.052,
+   "face_contact": 0.43,
    "neighbours": [
-    34,
-    67
+    21,
+    23,
+    24,
+    25,
+    49,
+    54
    ],
-   "thickness": 0.0054,
+   "thickness": 0.0036,
    "normal": [
-    0.757,
-    0.439,
-    0.484
+    -0.123,
+    0.987,
+    0.105
    ],
-   "flatness": 0.058,
-   "kind": "plate"
+   "flatness": 0.277,
+   "kind": "shell"
   },
   {
    "id": 44,
-   "type": "blob",
-   "share": 0.006,
-   "face_contact": 0.0,
+   "type": "plate",
+   "share": 0.008,
+   "face_contact": 0.13,
    "neighbours": [
-    2,
-    32
+    36,
+    55
    ],
-   "thickness": 0.0063,
-   "kind": "mass",
-   "elongation": 0.567,
-   "section": 0.818
+   "thickness": 0.0054,
+   "normal": [
+    -0.382,
+    0.798,
+    -0.467
+   ],
+   "flatness": 0.065,
+   "kind": "plate"
   },
   {
    "id": 45,
    "type": "blob",
-   "share": 0.006,
-   "face_contact": 0.47,
+   "share": 0.008,
+   "face_contact": 0.0,
    "neighbours": [
-    21,
-    38
+    2,
+    34
    ],
-   "thickness": 0.0036,
+   "thickness": 0.0065,
    "kind": "mass",
-   "elongation": 0.465,
-   "section": 0.558
+   "elongation": 0.882,
+   "section": 0.687
   },
   {
    "id": 46,
    "type": "blob",
-   "share": 0.003,
-   "face_contact": 0.44,
+   "share": 0.006,
+   "face_contact": 0.0,
    "neighbours": [
-    17,
-    36
+    7,
+    41
    ],
-   "thickness": 0.0036,
+   "thickness": 0.0057,
    "kind": "mass",
-   "elongation": 0.684,
-   "section": 0.601
+   "elongation": 0.727,
+   "section": 0.636
   },
   {
    "id": 47,
    "type": "blob",
-   "share": 0.006,
-   "face_contact": 0.0,
-   "neighbours": [
-    19,
-    38
-   ],
-   "thickness": 0.0063,
-   "kind": "mass",
-   "elongation": 0.444,
-   "section": 0.878
-  },
-  {
-   "id": 48,
-   "type": "blob",
-   "share": 0.008,
-   "face_contact": 0.0,
-   "neighbours": [
-    27,
-    41
-   ],
-   "thickness": 0.006,
-   "kind": "mass",
-   "elongation": 0.773,
-   "section": 0.599
-  },
-  {
-   "id": 49,
-   "type": "blob",
-   "share": 0.008,
-   "face_contact": 0.01,
-   "neighbours": [
-    3,
-    36
-   ],
-   "thickness": 0.0068,
-   "kind": "mass",
-   "elongation": 0.404,
-   "section": 0.915
-  },
-  {
-   "id": 50,
-   "type": "blob",
-   "share": 0.004,
-   "face_contact": 0.51,
-   "neighbours": [
-    13,
-    18,
-    36
-   ],
-   "thickness": 0.0018,
-   "kind": "node",
-   "joins": "curved rod"
-  },
-  {
-   "id": 51,
-   "type": "blob",
-   "share": 0.016,
-   "face_contact": 0.6,
-   "neighbours": [
-    3,
-    19
-   ],
-   "thickness": 0.0051,
-   "kind": "node",
-   "joins": "curved rod"
-  },
-  {
-   "id": 52,
-   "type": "blob",
-   "share": 0.032,
-   "face_contact": 0.33,
-   "neighbours": [
-    9,
-    16,
-    38
-   ],
-   "thickness": 0.0063,
-   "kind": "mass",
-   "elongation": 0.325,
-   "section": 0.75
-  },
-  {
-   "id": 53,
-   "type": "blob",
-   "share": 0.009,
-   "face_contact": 0.0,
-   "neighbours": [
-    24,
-    40
-   ],
-   "thickness": 0.006,
-   "kind": "mass",
-   "elongation": 0.99,
-   "section": 0.523
-  },
-  {
-   "id": 54,
-   "type": "blob",
-   "share": 0.005,
-   "face_contact": 0.0,
-   "neighbours": [
-    7,
-    36
-   ],
-   "thickness": 0.0068,
-   "kind": "mass",
-   "elongation": 0.605,
-   "section": 0.89
-  },
-  {
-   "id": 55,
-   "type": "blob",
-   "share": 0.011,
-   "face_contact": 0.39,
-   "neighbours": [
-    13,
-    36,
-    40
-   ],
-   "thickness": 0.0036,
-   "kind": "junction",
-   "joins": "shell"
-  },
-  {
-   "id": 56,
-   "type": "blob",
-   "share": 0.007,
-   "face_contact": 0.48,
-   "neighbours": [
-    14,
-    35,
-    38
-   ],
-   "thickness": 0.0036,
-   "kind": "junction",
-   "joins": "shell"
-  },
-  {
-   "id": 57,
-   "type": "blob",
    "share": 0.01,
-   "face_contact": 0.66,
+   "face_contact": 0.64,
    "neighbours": [
-    7,
+    3,
     15
    ],
    "thickness": 0.0051,
@@ -1303,158 +1207,212 @@
    "joins": "curved rod"
   },
   {
-   "id": 58,
+   "id": 48,
    "type": "blob",
    "share": 0.011,
-   "face_contact": 0.02,
+   "face_contact": 0.0,
    "neighbours": [
-    28,
-    40
+    3,
+    37
    ],
-   "thickness": 0.0057,
+   "thickness": 0.0075,
    "kind": "mass",
-   "elongation": 0.788,
-   "section": 0.549
+   "elongation": 0.759,
+   "section": 0.649
   },
   {
-   "id": 59,
+   "id": 49,
    "type": "blob",
    "share": 0.009,
-   "face_contact": 0.0,
-   "neighbours": [
-    29,
-    42
-   ],
-   "thickness": 0.0057,
-   "kind": "mass",
-   "elongation": 0.826,
-   "section": 0.566
-  },
-  {
-   "id": 60,
-   "type": "blob",
-   "share": 0.008,
-   "face_contact": 0.0,
-   "neighbours": [
-    15,
-    39
-   ],
-   "thickness": 0.0068,
-   "kind": "mass",
-   "elongation": 0.584,
-   "section": 0.799
-  },
-  {
-   "id": 61,
-   "type": "blob",
-   "share": 0.012,
    "face_contact": 0.0,
    "neighbours": [
     16,
-    37
-   ],
-   "thickness": 0.0068,
-   "kind": "mass",
-   "elongation": 0.652,
-   "section": 0.7
-  },
-  {
-   "id": 62,
-   "type": "blob",
-   "share": 0.009,
-   "face_contact": 0.69,
-   "neighbours": [
-    23,
-    28
-   ],
-   "thickness": 0.0066,
-   "kind": "node",
-   "joins": "curved rod"
-  },
-  {
-   "id": 63,
-   "type": "blob",
-   "share": 0.013,
-   "face_contact": 0.56,
-   "neighbours": [
-    26,
-    29
-   ],
-   "thickness": 0.0057,
-   "kind": "node",
-   "joins": "curved rod"
-  },
-  {
-   "id": 64,
-   "type": "blob",
-   "share": 0.006,
-   "face_contact": 0.51,
-   "neighbours": [
-    5,
-    25,
-    37
-   ],
-   "thickness": 0.0018,
-   "kind": "node",
-   "joins": "curved rod"
-  },
-  {
-   "id": 65,
-   "type": "blob",
-   "share": 0.033,
-   "face_contact": 0.34,
-   "neighbours": [
-    4,
-    37
-   ],
-   "thickness": 0.006,
-   "kind": "mass",
-   "elongation": 0.413,
-   "section": 0.645
-  },
-  {
-   "id": 66,
-   "type": "blob",
-   "share": 0.007,
-   "face_contact": 0.0,
-   "neighbours": [
-    4,
-    39
-   ],
-   "thickness": 0.0068,
-   "kind": "mass",
-   "elongation": 0.549,
-   "section": 0.774
-  },
-  {
-   "id": 67,
-   "type": "blob",
-   "share": 0.008,
-   "face_contact": 0.0,
-   "neighbours": [
-    23,
     43
    ],
    "thickness": 0.0057,
    "kind": "mass",
-   "elongation": 0.798,
+   "elongation": 0.753,
    "section": 0.616
   },
   {
-   "id": 68,
+   "id": 50,
+   "type": "blob",
+   "share": 0.015,
+   "face_contact": 0.0,
+   "neighbours": [
+    20,
+    39
+   ],
+   "thickness": 0.0075,
+   "kind": "mass",
+   "elongation": 0.871,
+   "section": 0.558
+  },
+  {
+   "id": 51,
    "type": "blob",
    "share": 0.004,
    "face_contact": 0.0,
    "neighbours": [
-    26,
-    34
+    18,
+    37
    ],
-   "thickness": 0.0065,
+   "thickness": 0.0063,
    "kind": "mass",
-   "elongation": 0.502,
-   "section": 0.714
+   "elongation": 0.895,
+   "section": 0.869
+  },
+  {
+   "id": 52,
+   "type": "blob",
+   "share": 0.011,
+   "face_contact": 0.63,
+   "neighbours": [
+    11,
+    18
+   ],
+   "thickness": 0.0051,
+   "kind": "node",
+   "joins": "curved rod"
+  },
+  {
+   "id": 53,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.69,
+   "neighbours": [
+    10,
+    20
+   ],
+   "thickness": 0.0051,
+   "kind": "node",
+   "joins": "curved rod"
+  },
+  {
+   "id": 54,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.01,
+   "neighbours": [
+    12,
+    43
+   ],
+   "thickness": 0.0057,
+   "kind": "mass",
+   "elongation": 0.741,
+   "section": 0.565
+  },
+  {
+   "id": 55,
+   "type": "blob",
+   "share": 0.005,
+   "face_contact": 0.0,
+   "neighbours": [
+    26,
+    44
+   ],
+   "thickness": 0.0057,
+   "kind": "mass",
+   "elongation": 0.416,
+   "section": 0.888
+  },
+  {
+   "id": 56,
+   "type": "blob",
+   "share": 0.012,
+   "face_contact": 0.0,
+   "neighbours": [
+    11,
+    40
+   ],
+   "thickness": 0.0075,
+   "kind": "mass",
+   "elongation": 0.727,
+   "section": 0.637
+  },
+  {
+   "id": 57,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.0,
+   "neighbours": [
+    10,
+    38
+   ],
+   "thickness": 0.0068,
+   "kind": "mass",
+   "elongation": 0.517,
+   "section": 0.864
+  },
+  {
+   "id": 58,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.69,
+   "neighbours": [
+    12,
+    29
+   ],
+   "thickness": 0.0072,
+   "kind": "node",
+   "joins": "curved rod"
+  },
+  {
+   "id": 59,
+   "type": "blob",
+   "share": 0.008,
+   "face_contact": 0.7,
+   "neighbours": [
+    17,
+    26
+   ],
+   "thickness": 0.006,
+   "kind": "node",
+   "joins": "curved rod"
+  },
+  {
+   "id": 60,
+   "type": "blob",
+   "share": 0.033,
+   "face_contact": 0.32,
+   "neighbours": [
+    4,
+    38
+   ],
+   "thickness": 0.006,
+   "kind": "mass",
+   "elongation": 0.397,
+   "section": 0.641
+  },
+  {
+   "id": 61,
+   "type": "blob",
+   "share": 0.005,
+   "face_contact": 0.0,
+   "neighbours": [
+    4,
+    40
+   ],
+   "thickness": 0.0068,
+   "kind": "mass",
+   "elongation": 0.488,
+   "section": 0.771
+  },
+  {
+   "id": 62,
+   "type": "blob",
+   "share": 0.008,
+   "face_contact": 0.0,
+   "neighbours": [
+    29,
+    35,
+    42
+   ],
+   "thickness": 0.0054,
+   "kind": "junction",
+   "joins": "shell"
   }
  ],
- "seconds": 12.3,
+ "seconds": 14.3,
  "case": "../casestudies/torsioncylinder"
 }
