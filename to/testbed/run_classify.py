@@ -1,13 +1,14 @@
 """Classification regression: every case with a truth.json (or an entry in TRUTH below), in variants.
 
-A case with a "pattern" in truth.json must also show it (circular: axis, n; linear: axis, pitch, copies).
+A case with a "direction" in truth.json must be found along it (within 2 deg; a negative type in the report
+marks a wrong direction). A case with a "pattern" in truth.json must also show it (circular: axis, n; linear: axis, pitch, copies).
 Variants: as given; two random rotations; 30 deg about the x and y axes; units m (x 0.001) and in (/ 25.4);
 voxel resolution 150 and 300 (classify.RES is 200). A case passes when every variant gives its type.
 
 Usage (from to/testbed/):  python run_classify.py [DIR ...]      (default ../../testbed/exact)
 Writes classify_report.txt in the first DIR.
 """
-import glob, json, os, sys, time
+import glob, json, math, os, sys, time
 import numpy as np
 from scipy.spatial.transform import Rotation
 
@@ -33,15 +34,17 @@ def pattern_ok(found, want, R):
     if not want:
         return True
 
-    def along(p, axis):
-        return abs((R.T @ np.array(p['direction']))['xyz'.index(axis)]) > 0.99
+    def along(p, axis):                      # axis: 'x', 'y', 'z' or a direction (model coordinates)
+        v = np.eye(3)['xyz'.index(axis)] if isinstance(axis, str) else np.array(axis) / np.linalg.norm(axis)
+        return abs((R.T @ np.array(p['direction'])) @ v) > 0.99
     if 'circular' in want:
         w = want['circular']
-        if not any(along(c, w['axis']) and c['n'] == w['n'] for c in found['circular']):
+        if not any(along(c, w.get('axis', w.get('direction'))) and c['n'] == w['n'] for c in found['circular']):
             return False
     if 'linear' in want:
         w = want['linear']
-        if not any(along(l, w['axis']) and l['copies'] == w['copies'] and abs(l['pitch'] / w['pitch'] - 1) < 0.05
+        if not any(along(l, w.get('axis', w.get('direction'))) and l['copies'] == w['copies']
+                   and abs(l['pitch'] / w['pitch'] - 1) < 0.05
                    for l in found['linear']):
             return False
     return True
@@ -57,7 +60,11 @@ def run(case, truth):
         p = r['patterns']
         if sc != 1.0:                                # pitch back in the model's units
             p = dict(circular=p['circular'], linear=[dict(l, pitch=l['pitch'] / sc) for l in p['linear']])
-        row.append((name, r['type'], r['seconds'], r['reason'], p, R))
+        dok = True                                   # the direction a column type was found along
+        if truth.get('direction') is not None:
+            dok = r['direction'] is not None and \
+                abs((R.T @ np.array(r['direction'])) @ np.array(truth['direction'])) > math.cos(math.radians(2))
+        row.append((name, r['type'] if dok else -r['type'], r['seconds'], r['reason'], p, R))
     return row
 
 
@@ -69,7 +76,7 @@ def main():
             case = os.path.dirname(f)
             tr = json.load(open(f))
             t = tr['type']
-            row = run(case, t)
+            row = run(case, tr)
             ok = all(x[1] == t and pattern_ok(x[4], tr.get('pattern'), x[5]) for x in row)
             line = '%-28s %2d %-4s %s  (%.0f s)' % (os.path.basename(case), t, 'PASS' if ok else 'FAIL',
                                                     ' '.join('%2d' % x[1] for x in row), sum(x[2] for x in row))

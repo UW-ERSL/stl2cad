@@ -2,6 +2,7 @@
  "type": 6,
  "type_name": "plates",
  "reason": "plate 100 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -62,7 +63,12 @@
    "axisym": 0.137,
    "slab": 0.233,
    "area": 0.000775,
-   "through": 0.528
+   "through": 0.528,
+   "direction": [
+    0.866025,
+    0.0,
+    -0.5
+   ]
   },
   {
    "axis": "y",
@@ -77,7 +83,12 @@
    "axisym": 0.18,
    "slab": 1.213,
    "area": 0.002357,
-   "through": 0.518
+   "through": 0.518,
+   "direction": [
+    -0.0,
+    1.0,
+    -0.0
+   ]
   },
   {
    "axis": "z",
@@ -92,7 +103,52 @@
    "axisym": 0.27,
    "slab": 3.155,
    "area": 0.00399,
-   "through": 0.612
+   "through": 0.612,
+   "direction": [
+    0.5,
+    0.0,
+    0.866025
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.239,
+   "one": 0.615,
+   "two": 0.261,
+   "two_layers": 0.004,
+   "section_iou": 0.141,
+   "centred": 0.323,
+   "anchored": 0.953,
+   "step_levels": 0.167,
+   "axisym": 0.169,
+   "slab": 0.384,
+   "area": 0.001106,
+   "through": 0.545,
+   "direction": [
+    0.862664,
+    -0.177893,
+    -0.47346
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.167,
+   "one": 0.284,
+   "two": 0.668,
+   "two_layers": 0.427,
+   "section_iou": 0.267,
+   "centred": 0.545,
+   "anchored": 0.953,
+   "step_levels": 0.67,
+   "axisym": 0.158,
+   "slab": 1.235,
+   "area": 0.002524,
+   "through": 0.521,
+   "direction": [
+    0.144447,
+    0.983771,
+    -0.106445
+   ]
   }
  ],
  "shares": {
@@ -197,6 +253,6 @@
    "thick_member": true
   }
  ],
- "seconds": 6.6,
+ "seconds": 9.9,
  "case": "../casestudies/cantilever/Case9"
 }

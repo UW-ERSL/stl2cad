@@ -2,6 +2,7 @@
  "type": 11,
  "type_name": "hybrid",
  "reason": "shell 66 %, rod 25 %, curved rod 5 %, plate 3 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -71,9 +72,14 @@
    "anchored": 0.4,
    "step_levels": 0.758,
    "axisym": 0.018,
-   "slab": 0.806,
+   "slab": 1.72,
    "area": 0.006547,
-   "through": 0.222
+   "through": 0.222,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -86,9 +92,14 @@
    "anchored": 0.391,
    "step_levels": 0.742,
    "axisym": 0.017,
-   "slab": 0.802,
+   "slab": 1.712,
    "area": 0.006484,
-   "through": 0.224
+   "through": 0.224,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -101,9 +112,54 @@
    "anchored": 0.552,
    "step_levels": 0.713,
    "axisym": 0.113,
-   "slab": 0.603,
+   "slab": 0.669,
    "area": 0.00443,
-   "through": 0.162
+   "through": 0.162,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.022,
+   "one": 0.6,
+   "two": 0.396,
+   "two_layers": 0.085,
+   "section_iou": 0.0,
+   "centred": 0.104,
+   "anchored": 0.406,
+   "step_levels": 0.747,
+   "axisym": 0.004,
+   "slab": 1.895,
+   "area": 0.007496,
+   "through": 0.198,
+   "direction": [
+    0.572315,
+    0.819003,
+    0.041104
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.028,
+   "one": 0.568,
+   "two": 0.427,
+   "two_layers": 0.086,
+   "section_iou": 0.0,
+   "centred": 0.119,
+   "anchored": 0.398,
+   "step_levels": 0.726,
+   "axisym": 0.007,
+   "slab": 1.855,
+   "area": 0.007323,
+   "through": 0.203,
+   "direction": [
+    -0.82001,
+    0.571966,
+    0.020965
+   ]
   }
  ],
  "shares": {
@@ -1378,6 +1434,6 @@
    "section": 0.714
   }
  ],
- "seconds": 7.2,
+ "seconds": 11.1,
  "case": "../casestudies/torsioncylinder"
 }

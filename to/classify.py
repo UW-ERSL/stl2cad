@@ -22,10 +22,14 @@ Every test is computed and reported with its threshold; the type follows from al
     slab    sqrt(TO area projected along a) / domain depth along a: the part is a sheet across a when
             >= SLAB (a compact mass is a height field along any axis, but not a sheet)
     columns analyze.constraint_tests: full, one interval, centred/anchored, step levels, two layers
-            extrude: full >= 0.8, one >= 0.9, sections IoU >= 0.9                      -> 1
+            extrude: full >= 0.8, one >= 0.9, sections IoU >= 0.9 (or through >= 0.95) -> 1
             sheet and one >= 0.95 and centred or anchored >= 0.9                       -> 2 (step levels >= 0.9) or 3
             sheet and two layers >= 0.6 (axis: the largest area of two-layer columns)  -> 4
     through IoU of the TO with the domain cut by the TO's outline along a; >= THROUGH -> 1 (after 2/3, 4)
+  The same tests run along the TO's own directions that are not frame axes (to_directions: eigenvectors of the
+  area-weighted normal tensor of the TO faces inside the domain), each on a grid in its own frame; patterns too,
+  on a grid of the main pitch.
+  The direction a type was found along is reported in the input's coordinates.
   Precedence: 5, 1 (extrude), 2/3, 4, 1 (through cut). An axisymmetric part with a flat base is also a height
   field; a height field of nearly full depth is also close to a through cut.
   Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
@@ -60,6 +64,7 @@ MAX_VOX = 3e6
 AXISYM = 0.85
 SLAB = 2.0
 EXTRUDE = (0.8, 0.9, 0.9)       # full, one, section IoU
+EXTRUDE_CUT = 0.95              # ... or this through-cut IoU instead of the sections (an oblique domain)
 HEIGHT = (0.95, 0.9)            # one, centred or anchored
 STEPPED = 0.9
 TWO = 0.6
@@ -70,16 +75,19 @@ SAMPLES = 3000
 ROD_T = 0.45            # s2 / s1 below this: rod
 PLATE_T = 0.45          # else s3 / s2 below this: plate (0.67, w / t >= 1.5, put plate noise at rod junctions)
 PATTERN = 0.9           # a pattern's copies map this share of the TO onto the TO
+LIN_PATTERN = 0.85      # the same for linear patterns (a rib a few voxels wide, on a grid not aligned with it)
 PAT_DIP = 0.2           # ... and some shorter shift maps at most PATTERN - PAT_DIP (not a prism)
 MAX_N = 24
+DIR_DEG = 3.0           # a TO direction within this of a frame axis is that axis
 BAR_T = 1 / 1.5         # an elongated mass segment is a plate when s3 / s2 < BAR_T (a bar w x t, w / t >= 1.5)
 THROUGH = 0.8           # through cut: IoU of the TO with the domain cut by the TO's outline along an axis
 
 
-def grid(dom, to, res=RES):
+def grid(dom, to, res=RES, h=None):
     pd, pt = dom.reshape(-1, 3), to.reshape(-1, 3)
     lo, hi = np.minimum(pd.min(0), pt.min(0)), np.maximum(pd.max(0), pt.max(0))
-    h = max(np.linalg.norm(hi - lo) / res, (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
+    hm = (np.prod(hi - lo) / (2 * MAX_VOX)) ** (1 / 3)        # a given pitch: at most 2 x MAX_VOX voxels
+    h = max(h, hm) if h else max(np.linalg.norm(hi - lo) / res, (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
     lo = lo - h
     shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
     D, _ = analyze.voxelize(dom, lo, shape, h)
@@ -124,23 +132,24 @@ def filled_rings(P, c, u, ax, n_ax, frac=0.9):
     return o[key] >= frac * N[rb]
 
 
-def patterns(V, D, h):
+def patterns(V, D, h, axes=(0, 1, 2)):
     """Circular and linear patterns of the whole part (frame axes; directions reported by the caller).
     Circular: about each frame axis through the domain's or the TO's centroid, on the TO voxels outside the
     rings the TO fills (hub, rim: they map at every angle), the largest n (3..MAX_N) whose rotations by
     2 pi k / n (k = 1 .. n / 2) each map >= PATTERN of them into the TO (within one voxel), while the rotation
     by pi / n maps at most PATTERN - PAT_DIP (a compact part maps at every angle).
-    Linear: along each frame axis, on the TO outside the lines it fills along the axis (chords, a base plate:
-    they map at every shift), score(s) = |V & dilated V shifted by s| / |V & D shifted by s| (the TO that is
+    Linear: along each frame axis, on the TO outside the lines it fills along the axis (the domain's line, or one
+    run over the TO's extent: chords, a base plate; they map at every shift), score(s) = |V & dilated V shifted by s| / |V & D shifted by s| (the TO that is
     mapped into the domain); the pitch is the smallest s with score >= PATTERN, with a score <= PATTERN -
     PAT_DIP at some shorter shift (a prism along the axis repeats at every shift: not a pattern); copies:
-    1 + the largest k with score(k x pitch +- 1) >= PATTERN; pitch refined as that shift / k."""
+    1 + the largest k with score(k x pitch +- 1) >= LIN_PATTERN (pitch refined as that shift / k), or the longest
+    chain of separate features in the profile along the axis spaced by the pitch (+- 20 %), whichever is larger."""
     B = ndi.binary_dilation(V, np.ones((3, 3, 3)))
     P0 = np.argwhere(V)
     if len(P0) > 400000:
         P0 = P0[np.random.default_rng(0).choice(len(P0), 400000, replace=False)]
     circ = []
-    for ax in range(3):
+    for ax in axes:
         u = [k for k in range(3) if k != ax]
         best = None
         for c in (np.argwhere(D).mean(0), P0.mean(0)):
@@ -166,10 +175,14 @@ def patterns(V, D, h):
         if best:
             circ.append(best)
     lin = []
-    for ax in range(3):
+    for ax in axes:
         n = V.shape[ax]
-        full = np.expand_dims(V.sum(ax) >= 0.9 * np.maximum(D.sum(ax), 1), ax)   # lines the TO fills along ax
-        Vp = V & ~full                                                           # (a chord, a base plate)
+        nl = V.sum(ax)                                                           # lines the TO fills along ax:
+        runs_ = (np.diff(V.astype(np.int8), axis=ax, prepend=0, append=0) == 1).sum(ax)
+        ext_ = np.flatnonzero(V.any(axis=tuple(k for k in range(3) if k != ax)))
+        full = (nl >= 0.9 * np.maximum(D.sum(ax), 1)) | ((runs_ == 1) & (nl >= 0.9 * (ext_[-1] - ext_[0] + 1)))
+        Vp = V & ~np.expand_dims(full, ax)       # the domain's line, or one run over the TO's extent (a chord,
+        #                                          a base plate: they map at every shift)
         if Vp.sum() < 0.05 * V.sum():
             continue
         Bp = ndi.binary_dilation(Vp, np.ones((3, 3, 3)))
@@ -183,16 +196,24 @@ def patterns(V, D, h):
             den = (a0 & d1).sum()
             sc.append(float((a0 & a1).sum() / den) if den else 0.0)
         for p in range(2, len(sc) // 2):
-            if sc[p] >= PATTERN and min(sc[1:p]) <= PATTERN - PAT_DIP and sc[p] >= sc[p + 1] and sc[p] >= sc[p - 1]:
+            if sc[p] >= LIN_PATTERN and min(sc[1:p]) <= LIN_PATTERN - PAT_DIP and sc[p] >= sc[p + 1] and sc[p] >= sc[p - 1]:
                 k, at = 1, p
                 while True:                                  # next copy near (k + 1) x the refined pitch
                     j0 = int(round((k + 1) * at / k))
                     w = [j for j in range(j0 - 1, j0 + 2) if j < len(sc)]
-                    if not w or max(sc[j] for j in w) < PATTERN:
+                    if not w or max(sc[j] for j in w) < LIN_PATTERN:
                         break
                     k += 1
                     at = max(w, key=lambda j: sc[j])
-                lin.append(dict(axis=ax, pitch=round(at / k * h, 6), copies=k + 1, score=round(sc[p], 3)))
+                pitch = at / k                               # copies also from the profile along the axis:
+                prof = Vp.sum(axis=tuple(j for j in range(3) if j != ax)).astype(float)   # separate features
+                lab_, nr_ = ndi.label(prof > 0.25 * prof.max())                           # (ribs) at the pitch
+                cen = [float(np.mean(np.flatnonzero(lab_ == j))) for j in range(1, nr_ + 1)]
+                chain, run = 1, 1
+                for c0, c1 in zip(cen, cen[1:]):
+                    run = run + 1 if abs(c1 - c0 - pitch) <= 0.2 * pitch else 1
+                    chain = max(chain, run)
+                lin.append(dict(axis=ax, pitch=round(pitch * h, 6), copies=max(k + 1, chain), score=round(sc[p], 3)))
                 break
     return dict(circular=circ, linear=lin)
 
@@ -208,37 +229,47 @@ def area(V, ax, h):
 
 
 def slab(V, D, ax, h):
+    """sqrt(TO area projected along ax) / domain depth along ax (the median length of the domain's columns that
+    the TO meets; for a box along its axes, its edge)."""
     proj = area(V, ax, h)
-    ext = np.flatnonzero(D.any(axis=tuple(k for k in range(3) if k != ax)))
-    depth = (ext[-1] - ext[0] + 1) * h
-    return float(math.sqrt(proj) / depth)
+    m = V.any(ax)
+    dl = D.sum(ax)[m]
+    depth = float(np.median(dl)) * h if len(dl) else 1.0
+    return float(math.sqrt(proj) / max(depth, h))
 
 
 def decide_global(G):
-    """Type from the global tests, with the test that decided and its margins; None when none applies."""
-    a5 = max(G, key=lambda g: g['axisym'])
-    if a5['axisym'] >= AXISYM:
-        return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM)
-    ex = [g for g in G if g['full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['section_iou'] >= EXTRUDE[2]]
+    """Type from the global tests, with the test that decided and its margins; None when none applies. Where the
+    frame axes and TO directions both qualify for a type, the frame axes are used."""
+    def pref(gs):
+        f = [g for g in gs if g['axis'] in 'xyz']
+        return f or gs
+    a5 = [g for g in G if g['axisym'] >= AXISYM]
+    if a5:
+        a5 = max(pref(a5), key=lambda g: g['axisym'])
+        return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
+    ex = [g for g in G if g['full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and
+          (g['section_iou'] >= EXTRUDE[2] or g['through'] >= EXTRUDE_CUT)]  # (sections of an oblique domain differ)
     if ex:
-        g = max(ex, key=lambda g: g['full'])
+        g = max(pref(ex), key=lambda g: g['full'])
         return 1, 'extrude along %s (full %.3f, one %.3f, sections %.3f)' % (g['axis'], g['full'], g['one'],
-                                                                              g['section_iou'])
+                                                                              g['section_iou']), g
     hf = [g for g in G if g['slab'] >= SLAB and g['one'] >= HEIGHT[0] and max(g['centred'], g['anchored']) >= HEIGHT[1]]
     if hf:
-        g = max(hf, key=lambda g: g['one'])
+        g = max(pref(hf), key=lambda g: g['one'])
         t = 2 if g['step_levels'] >= STEPPED else 3
         return t, '%s along %s (slab %.2f, one %.3f, %s %.3f, step levels %.3f)' % (
             TYPES[t], g['axis'], g['slab'], g['one'], 'centred' if g['centred'] >= g['anchored'] else 'anchored',
-            max(g['centred'], g['anchored']), g['step_levels'])
+            max(g['centred'], g['anchored']), g['step_levels']), g
     sw = [g for g in G if g['slab'] >= SLAB and g['two_layers'] >= TWO]
     if sw:                                   # the axis whose two layers cover the largest area (the face sheets)
-        g = max(sw, key=lambda g: g['two_layers'] * g['area'])
-        return 4, 'sandwich across %s (two layers %.3f of the columns)' % (g['axis'], g['two_layers'])
-    g = max(G, key=lambda g: g['through'])
-    if g['through'] >= THROUGH:
-        return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH)
-    return None, None
+        g = max(pref(sw), key=lambda g: g['two_layers'] * g['area'])
+        return 4, 'sandwich across %s (two layers %.3f of the columns)' % (g['axis'], g['two_layers']), g
+    th = [g for g in G if g['through'] >= THROUGH]
+    if th:
+        g = max(pref(th), key=lambda g: g['through'])
+        return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH), g
+    return None, None, None
 
 
 def local_shape(V, K, rng):
@@ -372,37 +403,93 @@ def decide_3d(segs):
     return 11, txt, share
 
 
+def to_directions(to, D, lo, h):
+    """Candidate directions from the TO itself (frame coordinates): the eigenvectors of the area-weighted normal
+    tensor of the TO faces that are not on the domain's boundary (an extrusion's side faces have normals normal
+    to its axis: the smallest eigenvalue; step faces of a height field: the largest; rib faces: a pattern's
+    direction). Directions within DIR_DEG of a frame axis are left out (the frame tests cover them)."""
+    n = np.cross(to[:, 1] - to[:, 0], to[:, 2] - to[:, 0])
+    a = np.linalg.norm(n, axis=1)
+    c = to.mean(1)
+    k = np.clip(np.floor((c - lo) / h).astype(int), 0, np.array(D.shape) - 1)
+    dd = ndi.distance_transform_edt(np.pad(D, 1))[1:-1, 1:-1, 1:-1]
+    keep = (a > 0) & (dd[tuple(k.T)] > 1.5)
+    if keep.sum() < 10:
+        return []
+    u = n[keep] / a[keep, None]
+    M = np.einsum('ij,ik->jk', u, u * a[keep, None])
+    E = np.linalg.eigh(M)[1]
+    cs = math.cos(math.radians(DIR_DEG))
+    return [E[:, i] for i in range(3) if np.abs(E[:, i]).max() < cs]
+
+
+def axis_frame(d):
+    """Rotation whose third column is d (frame coordinates)."""
+    d = d / np.linalg.norm(d)
+    e = np.eye(3)[int(np.argmin(np.abs(d)))]
+    x = e - (e @ d) * d
+    x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(d, x), d], 1)
+
+
+def global_tests(V, D, h, axes=(0, 1, 2)):
+    G = analyze.constraint_tests(V, D)
+    out = []
+    for ax in axes:
+        g = G[ax]
+        g['axisym'] = round(axisym(V, D, ax), 3)
+        g['slab'] = round(slab(V, D, ax, h), 3)
+        g['area'] = round(area(V, ax, h), 6)
+        g['through'] = round(through(V, D, ax), 3)
+        out.append(g)
+    return out
+
+
 def classify(dom_tris, to_tris, res=RES):
     t0 = time.time()
     Rf, dev = analyze.frame(dom_tris)
     dom, to = dom_tris @ Rf, to_tris @ Rf
     D, V, lo, h, clean = grid(dom, to, res)
     diag = float(np.linalg.norm(np.ptp(dom.reshape(-1, 3), 0)))
-    G = analyze.constraint_tests(V, D)
+    G = global_tests(V, D, h)
     for g, ax in zip(G, range(3)):
-        g['axisym'] = round(axisym(V, D, ax), 3)
-        g['slab'] = round(slab(V, D, ax, h), 3)
-        g['area'] = round(area(V, ax, h), 6)
-        g['through'] = round(through(V, D, ax), 3)
+        g['direction'] = np.round(Rf[:, ax], 6).tolist()
+    pat = patterns(V, D, h)
+    for p in pat['circular'] + pat['linear']:              # axis: frame name and direction in the input
+        p['direction'] = np.round(Rf[:, p['axis']], 6).tolist()
+        p['axis'] = 'xyz'[p['axis']]
+    # directions of the TO that are not frame axes: the same tests along each, on a grid in its own frame
+    for i, d in enumerate(to_directions(to, D, lo, h)):
+        R2 = axis_frame(d)
+        D2, V2, _, h2, _ = grid(dom @ R2, to @ R2, res, h)  # the main pitch (a rotated box grid is coarser)
+        g = global_tests(V2, D2, h2, axes=(2,))[0]
+        g['axis'] = 't%d' % (i + 1)
+        g['direction'] = np.round(Rf @ d, 6).tolist()
+        G.append(g)
+        p2 = patterns(V2, D2, h2, axes=(2,))                # along the TO direction only
+        for p in p2['circular'] + p2['linear']:
+            p['direction'] = np.round(Rf @ d, 6).tolist()
+            p['axis'] = 't%d' % (i + 1)
+            same = [q for q in pat['circular' if 'n' in p else 'linear']
+                    if abs(np.dot(q['direction'], p['direction'])) > 0.98 and q.get('n') == p.get('n')]
+            if not same:
+                pat['circular' if 'n' in p else 'linear'].append(p)
     from skimage.measure import euler_number
     chi = int(euler_number(V, connectivity=3))
     comp = int(ndi.label(V, np.ones((3, 3, 3)))[1])
     cav = int(ndi.label(~V)[1]) - 1                       # enclosed voids (the outside is one component)
     topo = dict(components=comp, cavities=cav, tunnels=comp + cav - chi)
-    pat = patterns(V, D, h)
-    for p in pat['circular'] + pat['linear']:              # axis: frame name and direction in the input
-        p['direction'] = np.round(Rf[:, p['axis']], 6).tolist()
-        p['axis'] = 'xyz'[p['axis']]
-    t, why = decide_global(G)
+    t, why, gd = decide_global(G)
     if t == 5:
         pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
     segs, share = None, None
     if t is None:
         segs = segments3d(V, D, lo, h, diag)
         t, why, share = decide_3d(segs)
-    return dict(type=t, type_name=TYPES[t], reason=why, frame=dict(R=np.round(Rf, 6).tolist(),
-                deviation_deg=np.round(dev, 2).tolist()), pitch=h, shape=list(V.shape), cleanup=clean,
-                topology=topo, patterns=pat, tests=G, shares=share, segments=segs, seconds=round(time.time() - t0, 1))
+    return dict(type=t, type_name=TYPES[t], reason=why, direction=gd['direction'] if gd else None,
+                frame=dict(R=np.round(Rf, 6).tolist(), deviation_deg=np.round(dev, 2).tolist()), pitch=h,
+                shape=list(V.shape), cleanup=clean, topology=topo, patterns=pat, tests=G, shares=share,
+                segments=segs, seconds=round(time.time() - t0, 1))
 
 
 def classify_case(case, res=RES, write=True):

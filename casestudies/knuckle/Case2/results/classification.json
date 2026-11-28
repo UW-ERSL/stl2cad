@@ -2,6 +2,7 @@
  "type": 11,
  "type_name": "hybrid",
  "reason": "mass 56 %, plate 40 %, shell 4 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -60,9 +61,14 @@
    "anchored": 0.591,
    "step_levels": 0.469,
    "axisym": 0.028,
-   "slab": 0.555,
+   "slab": 1.241,
    "area": 0.002506,
-   "through": 0.38
+   "through": 0.38,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -75,9 +81,14 @@
    "anchored": 0.755,
    "step_levels": 0.612,
    "axisym": 0.428,
-   "slab": 0.401,
+   "slab": 1.113,
    "area": 0.002518,
-   "through": 0.327
+   "through": 0.327,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -92,7 +103,12 @@
    "axisym": 0.0,
    "slab": 1.664,
    "area": 0.0025,
-   "through": 0.739
+   "through": 0.739,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
   }
  ],
  "shares": {
@@ -495,6 +511,6 @@
    "joins": "plate"
   }
  ],
- "seconds": 5.6,
+ "seconds": 5.7,
  "case": "../casestudies/knuckle/Case2"
 }

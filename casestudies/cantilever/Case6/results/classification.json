@@ -2,6 +2,11 @@
  "type": 3,
  "type_name": "height field",
  "reason": "height field along z (slab 3.02, one 0.997, centred 1.000, step levels 0.726)",
+ "direction": [
+  0.0,
+  0.0,
+  1.0
+ ],
  "frame": {
   "R": [
    [
@@ -62,7 +67,12 @@
    "axisym": 0.071,
    "slab": 0.237,
    "area": 0.000805,
-   "through": 0.399
+   "through": 0.399,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -77,7 +87,12 @@
    "axisym": 0.165,
    "slab": 1.221,
    "area": 0.002402,
-   "through": 0.399
+   "through": 0.399,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -92,11 +107,56 @@
    "axisym": 0.239,
    "slab": 3.024,
    "area": 0.00368,
-   "through": 0.522
+   "through": 0.522,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.16,
+   "one": 0.628,
+   "two": 0.295,
+   "two_layers": 0.0,
+   "section_iou": 0.161,
+   "centred": 0.242,
+   "anchored": 0.933,
+   "step_levels": 0.253,
+   "axisym": 0.087,
+   "slab": 0.34,
+   "area": 0.001063,
+   "through": 0.421,
+   "direction": [
+    0.980645,
+    -0.195791,
+    0.001043
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.115,
+   "one": 0.19,
+   "two": 0.769,
+   "two_layers": 0.431,
+   "section_iou": 0.203,
+   "centred": 0.58,
+   "anchored": 0.999,
+   "step_levels": 0.806,
+   "axisym": 0.133,
+   "slab": 1.228,
+   "area": 0.002508,
+   "through": 0.399,
+   "direction": [
+    0.195793,
+    0.980606,
+    -0.008799
+   ]
   }
  ],
  "shares": null,
  "segments": null,
- "seconds": 1.5,
+ "seconds": 3.4,
  "case": "../casestudies/cantilever/Case6"
 }

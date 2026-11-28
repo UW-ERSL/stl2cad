@@ -2,6 +2,7 @@
  "type": 6,
  "type_name": "plates",
  "reason": "plate 100 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -73,7 +74,12 @@
    "axisym": 0.203,
    "slab": 0.945,
    "area": 0.008941,
-   "through": 0.271
+   "through": 0.271,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -88,7 +94,12 @@
    "axisym": 0.204,
    "slab": 0.945,
    "area": 0.008944,
-   "through": 0.271
+   "through": 0.271,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -103,7 +114,52 @@
    "axisym": 0.249,
    "slab": 0.564,
    "area": 0.00319,
-   "through": 0.76
+   "through": 0.76,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.087,
+   "one": 0.908,
+   "two": 0.075,
+   "two_layers": 0.019,
+   "section_iou": 0.066,
+   "centred": 0.559,
+   "anchored": 0.095,
+   "step_levels": 0.796,
+   "axisym": 0.41,
+   "slab": 1.377,
+   "area": 0.012318,
+   "through": 0.249,
+   "direction": [
+    -0.731576,
+    -0.68176,
+    2e-05
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.085,
+   "one": 0.903,
+   "two": 0.078,
+   "two_layers": 0.019,
+   "section_iou": 0.065,
+   "centred": 0.586,
+   "anchored": 0.095,
+   "step_levels": 0.804,
+   "axisym": 0.413,
+   "slab": 1.376,
+   "area": 0.012302,
+   "through": 0.249,
+   "direction": [
+    0.681758,
+    -0.731573,
+    -0.002637
+   ]
   }
  ],
  "shares": {
@@ -276,6 +332,6 @@
    "section": 0.898
   }
  ],
- "seconds": 13.4,
+ "seconds": 17.2,
  "case": "../casestudies/stool/Case2"
 }

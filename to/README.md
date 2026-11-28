@@ -200,13 +200,17 @@ under 5 % of the TO volume passes; the thresholds are not yet tested on new geom
 minus a through cut, 2 stepped, 3 height field, 4 sandwich, 5 axisymmetric, 6 plates, 7 rod frame, 8 curved rods,
 9 shells, 10 solid mass, 11 hybrid; lattices are out of scope), every test with its value, and the attributes
 reported for any type: frame, topology (components, cavities, tunnels), circular (C_n) and linear (pitch, copies)
-patterns. Global tests decide 1-5 (axisymmetry, column tests on a sheet, through cut); otherwise medial-axis
+patterns. Global tests decide 1-5 (axisymmetry, column tests on a sheet, through cut), along the frame axes and
+along the TO's own directions (eigenvectors of the area-weighted normal tensor of its faces inside the domain:
+an inclined extrusion axis, a pattern's direction), each on a grid in its own frame; the direction a type was
+found along is reported in input coordinates, and frame axes take precedence when both qualify. Otherwise medial-axis
 segments: rod, plate, shell, mass, with thick members (an elongated mass segment) a plate when their section has
 w / t >= 1.5. The method and every threshold are in the module docstring.
 
 `testbed/exact_models.py` writes exact CadQuery models with `truth.json` (type, and patterns where present) to
 ../testbed/exact; `testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
-resolution 150 and 300). Current: 15 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
+resolution 150 and 300); a model with a "direction" in truth.json must be found along it within 2 deg. Includes
+extrusions tilted 10-45 deg in a box and a rotated row of ribs. Current: 20 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
 circular plate, knuckle 1 and stools 1, 2 as labelled; knuckle 2 (domain minus a through cut with thinned arms,
 cut IoU 0.74) reads as hybrid.
 

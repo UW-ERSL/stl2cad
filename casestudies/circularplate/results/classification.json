@@ -2,6 +2,11 @@
  "type": 1,
  "type_name": "extrude",
  "reason": "extrude along z (full 0.873, one 0.980, sections 0.977)",
+ "direction": [
+  0.0,
+  0.0,
+  1.0
+ ],
  "frame": {
   "R": [
    [
@@ -71,9 +76,14 @@
    "anchored": 1.0,
    "step_levels": 0.867,
    "axisym": 0.131,
-   "slab": 0.315,
+   "slab": 0.39,
    "area": 2.494879,
-   "through": 0.474
+   "through": 0.474,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -86,9 +96,14 @@
    "anchored": 1.0,
    "step_levels": 0.712,
    "axisym": 0.12,
-   "slab": 0.315,
+   "slab": 0.39,
    "area": 2.494879,
-   "through": 0.474
+   "through": 0.474,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -103,11 +118,56 @@
    "axisym": 0.546,
    "slab": 6.139,
    "area": 9.344409,
-   "through": 0.955
+   "through": 0.955,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.051,
+   "one": 0.05,
+   "two": 0.096,
+   "two_layers": 0.095,
+   "section_iou": 0.078,
+   "centred": 1.0,
+   "anchored": 1.0,
+   "step_levels": 0.806,
+   "axisym": 0.125,
+   "slab": 0.39,
+   "area": 2.497409,
+   "through": 0.474,
+   "direction": [
+    -0.472146,
+    0.88152,
+    0.000405
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.054,
+   "one": 0.051,
+   "two": 0.1,
+   "two_layers": 0.099,
+   "section_iou": 0.063,
+   "centred": 1.0,
+   "anchored": 1.0,
+   "step_levels": 0.792,
+   "axisym": 0.13,
+   "slab": 0.39,
+   "area": 2.497409,
+   "through": 0.474,
+   "direction": [
+    -0.88152,
+    -0.472146,
+    0.00095
+   ]
   }
  ],
  "shares": null,
  "segments": null,
- "seconds": 1.3,
+ "seconds": 3.5,
  "case": "../casestudies/circularplate"
 }

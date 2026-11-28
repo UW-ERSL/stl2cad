@@ -2,6 +2,11 @@
  "type": 1,
  "type_name": "extrude",
  "reason": "domain minus a through cut along z (IoU 0.867 >= 0.80)",
+ "direction": [
+  0.0,
+  0.0,
+  1.0
+ ],
  "frame": {
   "R": [
    [
@@ -60,9 +65,14 @@
    "anchored": 0.435,
    "step_levels": 0.304,
    "axisym": 0.24,
-   "slab": 0.593,
+   "slab": 1.326,
    "area": 0.002857,
-   "through": 0.705
+   "through": 0.705,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -75,9 +85,14 @@
    "anchored": 0.843,
    "step_levels": 0.797,
    "axisym": 0.313,
-   "slab": 0.415,
+   "slab": 1.151,
    "area": 0.002691,
-   "through": 0.604
+   "through": 0.604,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -92,11 +107,16 @@
    "axisym": 0.374,
    "slab": 2.114,
    "area": 0.004032,
-   "through": 0.867
+   "through": 0.867,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
   }
  ],
  "shares": null,
  "segments": null,
- "seconds": 1.9,
+ "seconds": 2.1,
  "case": "../casestudies/knuckle/Case1"
 }

@@ -2,6 +2,7 @@
  "type": 7,
  "type_name": "rod frame",
  "reason": "rod 88 %, shell 8 %, plate 4 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -60,9 +61,14 @@
    "anchored": 0.988,
    "step_levels": 0.415,
    "axisym": 0.207,
-   "slab": 0.742,
+   "slab": 1.035,
    "area": 10.046383,
-   "through": 0.494
+   "through": 0.494,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -75,9 +81,14 @@
    "anchored": 0.72,
    "step_levels": 0.326,
    "axisym": 0.412,
-   "slab": 0.38,
+   "slab": 0.645,
    "area": 7.136114,
-   "through": 0.504
+   "through": 0.504,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -90,9 +101,54 @@
    "anchored": 0.986,
    "step_levels": 0.459,
    "axisym": 0.253,
-   "slab": 1.724,
+   "slab": 3.64,
    "area": 17.971471,
-   "through": 0.633
+   "through": 0.633,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.163,
+   "one": 0.738,
+   "two": 0.148,
+   "two_layers": 0.017,
+   "section_iou": 0.08,
+   "centred": 0.195,
+   "anchored": 0.972,
+   "step_levels": 0.446,
+   "axisym": 0.21,
+   "slab": 1.398,
+   "area": 11.821573,
+   "through": 0.503,
+   "direction": [
+    0.98132,
+    -0.003043,
+    -0.192356
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.424,
+   "one": 0.638,
+   "two": 0.343,
+   "two_layers": 0.287,
+   "section_iou": 0.032,
+   "centred": 0.631,
+   "anchored": 0.978,
+   "step_levels": 0.494,
+   "axisym": 0.243,
+   "slab": 3.585,
+   "area": 18.747418,
+   "through": 0.603,
+   "direction": [
+    -0.192246,
+    0.021836,
+    -0.981104
+   ]
   }
  ],
  "shares": {
@@ -276,6 +332,6 @@
    "section": 0.685
   }
  ],
- "seconds": 7.0,
+ "seconds": 10.3,
  "case": "../casestudies/GEGrabCAD"
 }

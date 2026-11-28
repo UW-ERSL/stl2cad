@@ -2,6 +2,7 @@
  "type": 7,
  "type_name": "rod frame",
  "reason": "rod 100 %",
+ "direction": null,
  "frame": {
   "R": [
    [
@@ -73,7 +74,12 @@
    "axisym": 0.0,
    "slab": 0.618,
    "area": 0.003806,
-   "through": 0.28
+   "through": 0.28,
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "axis": "y",
@@ -88,7 +94,12 @@
    "axisym": 0.0,
    "slab": 0.617,
    "area": 0.003801,
-   "through": 0.28
+   "through": 0.28,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ]
   },
   {
    "axis": "z",
@@ -103,7 +114,12 @@
    "axisym": 0.249,
    "slab": 0.814,
    "area": 0.006616,
-   "through": 0.161
+   "through": 0.161,
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ]
   }
  ],
  "shares": {
@@ -317,6 +333,6 @@
    "joins": "rod"
   }
  ],
- "seconds": 10.3,
+ "seconds": 10.2,
  "case": "../casestudies/stool/Case1"
 }

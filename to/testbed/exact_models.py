@@ -244,11 +244,40 @@ def flange_frame(wt, taper=0.6, depth=H):
         w_over_t=[wt, wt / taper])
 
 
+def sheared(f, deg):
+    """Model f sheared in x by z tan(deg) and clipped to its box domain: the same type along the tilted direction
+    (tan(deg), 0, 1)."""
+    def g():
+        dom, part, info = f()
+        k = math.tan(math.radians(deg))
+        p = (part.val() if isinstance(part, cq.Workplane) else part).transformGeometry(
+            cq.Matrix([[1, 0, k, 0], [0, 1, 0, 0], [0, 0, 1, 0]]))
+        p = p.intersect(dom.val() if isinstance(dom, cq.Workplane) else dom)
+        d = [k / math.hypot(k, 1), 0.0, 1 / math.hypot(k, 1)]
+        info = dict(info, direction=d, tilt_deg=deg)
+        return dom, p, info
+    return g
+
+
+def m_ribs_rotated():
+    # the ribbed plate rotated 30 deg about z inside its axis-aligned bounding box: stepped along z, with the
+    # linear pattern along (cos 30, sin 30, 0)
+    dom, p, info = m_ribs()
+    p = p.rotate(cq.Vector(), cq.Vector(0, 0, 1), 30)
+    bb = p.BoundingBox()
+    dom = box(bb.xlen, bb.ylen, H, bb.xmin, bb.ymin, 0)
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    info = dict(info, pattern=dict(linear=dict(direction=[c, s, 0.0], pitch=24.0, copies=5)))
+    return dom, p, info
+
+
 MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield', m_height),
           (4, 'sandwich', m_sandwich), (5, 'axisymmetric', m_axisym), (6, 'plates', m_plates),
           (7, 'rodframe', m_frame), (8, 'curvedrods', m_curved), (9, 'shell', m_shell), (10, 'mass', m_mass),
           (11, 'hybrid', m_hybrid), (1, 'spokes', m_spokes), (2, 'ribs', m_ribs),
-          (6, 'flanges_wt2', lambda: flange_frame(2.0)), (11, 'squarebars', lambda: flange_frame(1.0, 1.0, 10.0))]
+          (6, 'flanges_wt2', lambda: flange_frame(2.0)), (11, 'squarebars', lambda: flange_frame(1.0, 1.0, 10.0))] + \
+    [(1, 'extrude_tilt%d' % a, sheared(m_extrude, a)) for a in (10, 20, 30, 45)] + \
+    [(2, 'ribs_rot30', m_ribs_rotated)]
 
 
 def main():
