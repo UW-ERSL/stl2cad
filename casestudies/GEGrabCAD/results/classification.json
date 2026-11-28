@@ -1,0 +1,281 @@
+{
+ "type": 7,
+ "type_name": "rod frame",
+ "reason": "rod 88 %, shell 8 %, plate 4 %",
+ "frame": {
+  "R": [
+   [
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "deviation_deg": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "pitch": 0.04313682810087742,
+ "shape": [
+  102,
+  166,
+  61
+ ],
+ "cleanup": {
+  "outside_domain": 0.0173,
+  "islands_removed": 0,
+  "voids_filled": 4,
+  "voids_kept": 0,
+  "components": 1
+ },
+ "topology": {
+  "components": 1,
+  "cavities": 0,
+  "tunnels": 13
+ },
+ "patterns": {
+  "circular": [],
+  "linear": []
+ },
+ "tests": [
+  {
+   "axis": "x",
+   "full": 0.056,
+   "one": 0.735,
+   "two": 0.123,
+   "two_layers": 0.014,
+   "section_iou": 0.155,
+   "centred": 0.05,
+   "anchored": 0.988,
+   "step_levels": 0.415,
+   "axisym": 0.207,
+   "slab": 0.742,
+   "area": 10.046383,
+   "through": 0.494
+  },
+  {
+   "axis": "y",
+   "full": 0.467,
+   "one": 0.269,
+   "two": 0.556,
+   "two_layers": 0.085,
+   "section_iou": 0.484,
+   "centred": 0.458,
+   "anchored": 0.72,
+   "step_levels": 0.326,
+   "axisym": 0.412,
+   "slab": 0.38,
+   "area": 7.136114,
+   "through": 0.504
+  },
+  {
+   "axis": "z",
+   "full": 0.455,
+   "one": 0.608,
+   "two": 0.381,
+   "two_layers": 0.346,
+   "section_iou": 0.031,
+   "centred": 0.737,
+   "anchored": 0.986,
+   "step_levels": 0.459,
+   "axisym": 0.253,
+   "slab": 1.724,
+   "area": 17.971471,
+   "through": 0.633
+  }
+ ],
+ "shares": {
+  "rod": 0.882,
+  "shell": 0.078,
+  "plate": 0.04
+ },
+ "segments": [
+  {
+   "id": 1,
+   "type": "retained",
+   "share": 0.355,
+   "face_contact": 1.0,
+   "neighbours": [
+    5,
+    6,
+    9
+   ],
+   "thickness": 0.3451,
+   "kind": "retained"
+  },
+  {
+   "id": 2,
+   "type": "plate",
+   "share": 0.05,
+   "face_contact": 0.51,
+   "neighbours": [
+    9
+   ],
+   "thickness": 0.1725,
+   "normal": [
+    -0.097,
+    0.008,
+    0.995
+   ],
+   "flatness": 0.209,
+   "kind": "shell"
+  },
+  {
+   "id": 3,
+   "type": "plate",
+   "share": 0.016,
+   "face_contact": 0.55,
+   "neighbours": [
+    9,
+    10
+   ],
+   "thickness": 0.122,
+   "normal": [
+    0.03,
+    0.532,
+    0.846
+   ],
+   "flatness": 0.236,
+   "kind": "shell"
+  },
+  {
+   "id": 4,
+   "type": "plate",
+   "share": 0.026,
+   "face_contact": 0.51,
+   "neighbours": [
+    8,
+    9
+   ],
+   "thickness": 0.1725,
+   "normal": [
+    0.007,
+    -0.517,
+    0.856
+   ],
+   "flatness": 0.158,
+   "kind": "plate"
+  },
+  {
+   "id": 5,
+   "type": "plate",
+   "share": 0.005,
+   "face_contact": 0.96,
+   "neighbours": [
+    1,
+    9
+   ],
+   "thickness": 0.3451,
+   "normal": [
+    -0.0,
+    1.0,
+    -0.0
+   ],
+   "flatness": 0.0,
+   "kind": "plate"
+  },
+  {
+   "id": 6,
+   "type": "plate",
+   "share": 0.005,
+   "face_contact": 0.89,
+   "neighbours": [
+    1,
+    9
+   ],
+   "thickness": 0.3228,
+   "normal": [
+    0.113,
+    0.994,
+    -0.01
+   ],
+   "flatness": 0.039,
+   "kind": "plate"
+  },
+  {
+   "id": 7,
+   "type": "plate",
+   "share": 0.003,
+   "face_contact": 0.53,
+   "neighbours": [
+    9
+   ],
+   "thickness": 0.244,
+   "normal": [
+    0.465,
+    0.009,
+    0.885
+   ],
+   "flatness": 0.059,
+   "kind": "plate"
+  },
+  {
+   "id": 8,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.75,
+   "neighbours": [
+    4,
+    9
+   ],
+   "thickness": 0.5276,
+   "kind": "rod",
+   "elongation": 0.386,
+   "section": 0.953,
+   "thick_member": true,
+   "length": 1.3682,
+   "straightness": 0.0
+  },
+  {
+   "id": 9,
+   "type": "blob",
+   "share": 0.521,
+   "face_contact": 0.58,
+   "neighbours": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10
+   ],
+   "thickness": 2.086,
+   "kind": "rod",
+   "elongation": 0.356,
+   "section": 0.874,
+   "thick_member": true,
+   "length": 5.8628,
+   "straightness": 0.0
+  },
+  {
+   "id": 10,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.74,
+   "neighbours": [
+    3,
+    9
+   ],
+   "thickness": 0.1725,
+   "kind": "mass",
+   "elongation": 0.546,
+   "section": 0.685
+  }
+ ],
+ "seconds": 7.0,
+ "case": "../casestudies/GEGrabCAD"
+}

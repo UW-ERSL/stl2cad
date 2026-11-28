@@ -1,0 +1,102 @@
+{
+ "type": 1,
+ "type_name": "extrude",
+ "reason": "domain minus a through cut along z (IoU 0.867 >= 0.80)",
+ "frame": {
+  "R": [
+   [
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "deviation_deg": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "pitch": 0.0007905477417688095,
+ "shape": [
+  118,
+  161,
+  41
+ ],
+ "cleanup": {
+  "outside_domain": 0.0162,
+  "islands_removed": 0,
+  "voids_filled": 0,
+  "voids_kept": 0,
+  "components": 1
+ },
+ "topology": {
+  "components": 1,
+  "cavities": 0,
+  "tunnels": 2
+ },
+ "patterns": {
+  "circular": [],
+  "linear": []
+ },
+ "tests": [
+  {
+   "axis": "x",
+   "full": 0.429,
+   "one": 0.29,
+   "two": 0.7,
+   "two_layers": 0.0,
+   "section_iou": 0.316,
+   "centred": 0.998,
+   "anchored": 0.435,
+   "step_levels": 0.304,
+   "axisym": 0.24,
+   "slab": 0.593,
+   "area": 0.002857,
+   "through": 0.705
+  },
+  {
+   "axis": "y",
+   "full": 0.374,
+   "one": 0.635,
+   "two": 0.254,
+   "two_layers": 0.009,
+   "section_iou": 0.0,
+   "centred": 0.596,
+   "anchored": 0.843,
+   "step_levels": 0.797,
+   "axisym": 0.313,
+   "slab": 0.415,
+   "area": 0.002691,
+   "through": 0.604
+  },
+  {
+   "axis": "z",
+   "full": 0.696,
+   "one": 0.777,
+   "two": 0.222,
+   "two_layers": 0.002,
+   "section_iou": 0.712,
+   "centred": 0.998,
+   "anchored": 0.776,
+   "step_levels": 0.773,
+   "axisym": 0.374,
+   "slab": 2.114,
+   "area": 0.004032,
+   "through": 0.867
+  }
+ ],
+ "shares": null,
+ "segments": null,
+ "seconds": 1.9,
+ "case": "../casestudies/knuckle/Case1"
+}

@@ -1,0 +1,9 @@
+{
+ "case": "../casestudies/cantilever/Case3",
+ "analyze_route": "extrude",
+ "part_class": "1",
+ "units_guess": "m",
+ "truss_test": null,
+ "route": "plates",
+ "command": "python run_plates.py ../casestudies/cantilever/Case3/Cantilever.STL ../casestudies/cantilever/Case3/Cantilever_finalIsoBinary.stl NAME --units m"
+}

@@ -1,0 +1,102 @@
+{
+ "type": 3,
+ "type_name": "height field",
+ "reason": "height field along z (slab 3.09, one 0.999, centred 0.999, step levels 0.728)",
+ "frame": {
+  "R": [
+   [
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "deviation_deg": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "pitch": 0.0006466900219189067,
+ "shape": [
+  189,
+  66,
+  35
+ ],
+ "cleanup": {
+  "outside_domain": 0.015,
+  "islands_removed": 0,
+  "voids_filled": 0,
+  "voids_kept": 0,
+  "components": 1
+ },
+ "topology": {
+  "components": 1,
+  "cavities": 0,
+  "tunnels": 2
+ },
+ "patterns": {
+  "circular": [],
+  "linear": []
+ },
+ "tests": [
+  {
+   "axis": "x",
+   "full": 0.073,
+   "one": 0.559,
+   "two": 0.355,
+   "two_layers": 0.154,
+   "section_iou": 0.467,
+   "centred": 0.115,
+   "anchored": 0.45,
+   "step_levels": 0.416,
+   "axisym": 0.098,
+   "slab": 0.237,
+   "area": 0.000804,
+   "through": 0.5
+  },
+  {
+   "axis": "y",
+   "full": 0.158,
+   "one": 0.195,
+   "two": 0.758,
+   "two_layers": 0.492,
+   "section_iou": 0.33,
+   "centred": 0.742,
+   "anchored": 0.999,
+   "step_levels": 0.861,
+   "axisym": 0.181,
+   "slab": 1.221,
+   "area": 0.002398,
+   "through": 0.5
+  },
+  {
+   "axis": "z",
+   "full": 0.404,
+   "one": 0.999,
+   "two": 0.001,
+   "two_layers": 0.0,
+   "section_iou": 0.513,
+   "centred": 0.999,
+   "anchored": 0.405,
+   "step_levels": 0.728,
+   "axisym": 0.285,
+   "slab": 3.094,
+   "area": 0.003848,
+   "through": 0.623
+  }
+ ],
+ "shares": null,
+ "segments": null,
+ "seconds": 1.6,
+ "case": "../casestudies/cantilever/Case2"
+}

@@ -1,0 +1,9 @@
+{
+ "case": "../casestudies/circularplate",
+ "analyze_route": "extrude",
+ "part_class": "1",
+ "units_guess": "in",
+ "truss_test": null,
+ "route": "plates",
+ "command": "python run_plates.py ../casestudies/circularplate/CircularPlateHole.STL ../casestudies/circularplate/CircularPlateHole_finalIsoBinary.stl NAME --units in"
+}

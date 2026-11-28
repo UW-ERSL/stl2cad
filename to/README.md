@@ -160,3 +160,55 @@ extrude / height-field / two-layer tests along each frame axis; retained regions
 
     python analyze.py ../casestudies/cantilever/Case1
     python analyze.py --all ../casestudies
+
+## Routing (`route.py`) and the validation gate (`validate.py`)
+
+`route.py` reads `analysis.json` and picks the method for a case: `plates` (extrude, class 1), `heightfield`
+(classes 2a, 2b), `truss` (the planar-truss test passes), `frame` (rods in the part class; a candidate only, since
+`swframe.py` also needs the original's exact model and hubs), or `none`. The planar-truss test checks what
+`truss2d.fit` assumes: the domain is axis aligned (frame deviation below 1 deg), it fills at least 95 % of its box,
+the TO has an axis-aligned mirror plane (score at least 0.9), and at least 80 % of the TO's medial material (3D
+skeleton, weighted by the square of the local radius) lies within 1.5 local radii plus one voxel of a box face
+plane. Lengths are relative to analyze's voxel pitch (diagonal / 300). Writes `CASE/results/route.json` with the
+command to run; the units in it are a guess from the size (m below a 1 m diagonal, else in).
+
+    python route.py --all ../casestudies
+
+`validate.py` checks a model (STEP or STL) against its TO on one voxel grid (TO diagonal / 250): one solid (several
+solids in the file must fuse into one); volume within 10 %; voxel overlap at least 70 % of the TO and of the model;
+the largest TO region more than one voxel from the model, and the largest model region more than one voxel from
+the TO, each at most 5 % of the TO volume; the SolidWorks script's stand-in part agrees with the CadQuery model
+(from `NAME_standin.log`). The TO is scaled to the model's units (factor among 1, 1000, 25.4 and inverses nearest
+in diagonal). `swtruss.py` runs it at the end and exits with 1 on FAIL; its SolidWorks script ends with a line
+`validation: PASS` or `FAIL: ...` (sketches fully defined, every link made, features and final volume as built).
+
+    python validate.py MODEL.step TO.stl --standin NAME_standin.log
+    python validate.py --all ../casestudies          # every CASE/results/*.step; writes validation.json
+
+On the case studies: the 18 cases route as plates 3, heightfield 5, truss 1 (cantilever Case 7), frame candidate 3
+(knuckle Case 3, stool Case 1, torsion cylinder), none 6 (GE bracket, cantilever Case 9,
+knuckle Cases 1 and 2, stool Cases 2 and 3). The face test separates Case 7 (89 %) from every other 3D case (65 %
+or less); the 80 % limit is set from these cases only. The 10 models in the results folders: 9 PASS; the knuckle
+Case 3 STEP FAILs (43 feature bodies whose fuse leaves 3 solids, +38 % volume), although its SolidWorks script
+agrees with its own reference on the stand-in. Case 7 passes with the least margin (overlap 75 %, largest extra
+region 4.7 %). Limits: the gate measures shape agreement with the TO, not structural performance; a missed member
+under 5 % of the TO volume passes; the thresholds are not yet tested on new geometry.
+
+## Classification (`classify.py`) and its regression (`testbed/`)
+
+`classify.py CASE` (or `--all DIR`) writes `CASE/results/classification.json`: type 1-11 (1 extrude or the domain
+minus a through cut, 2 stepped, 3 height field, 4 sandwich, 5 axisymmetric, 6 plates, 7 rod frame, 8 curved rods,
+9 shells, 10 solid mass, 11 hybrid; lattices are out of scope), every test with its value, and the attributes
+reported for any type: frame, topology (components, cavities, tunnels), circular (C_n) and linear (pitch, copies)
+patterns. Global tests decide 1-5 (axisymmetry, column tests on a sheet, through cut); otherwise medial-axis
+segments: rod, plate, shell, mass, with thick members (an elongated mass segment) a plate when their section has
+w / t >= 1.5. The method and every threshold are in the module docstring.
+
+`testbed/exact_models.py` writes exact CadQuery models with `truth.json` (type, and patterns where present) to
+../testbed/exact; `testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
+resolution 150 and 300). Current: 15 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
+circular plate, knuckle 1 and stools 1, 2 as labelled; knuckle 2 (domain minus a through cut with thinned arms,
+cut IoU 0.74) reads as hybrid.
+
+    python testbed/exact_models.py && python testbed/run_classify.py
+    python classify.py --all ../casestudies

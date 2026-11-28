@@ -1,0 +1,433 @@
+"""Classification of a TO part into the types of the reconstruction (lattices are out of scope):
+
+  1 extrude / cut  constant 2D section through the full depth, or the domain minus a through cut
+  2 stepped        height field with a few discrete depth levels
+  3 height field   one material interval per column, continuous depth
+  4 sandwich       two face layers joined by webs
+  5 axisymmetric   constant section revolved about an axis
+  6 plates         flat thin walls in several orientations
+  7 rod frame      straight members joined at nodes
+  8 curved rods    members bending along their length
+  9 shells         curved thin walls
+  10 solid mass    thick regions, no members
+  11 hybrid        two or more of 6-10 with a share >= HYBRID_SHARE
+
+Every test is computed and reported with its threshold; the type follows from all of them:
+
+  Frame and voxels: analyze.frame, analyze.voxelize, analyze.cleanup; pitch = max(diagonal / RES,
+  (box volume / MAX_VOX)^(1/3)).
+  Global tests, per frame axis a:
+    axisym  IoU of the TO with its revolved image about a (occupancy of each (r, z) ring >= 1/2), axis through
+            the domain's or the TO's centroid; >= AXISYM -> 5
+    slab    sqrt(TO area projected along a) / domain depth along a: the part is a sheet across a when
+            >= SLAB (a compact mass is a height field along any axis, but not a sheet)
+    columns analyze.constraint_tests: full, one interval, centred/anchored, step levels, two layers
+            extrude: full >= 0.8, one >= 0.9, sections IoU >= 0.9                      -> 1
+            sheet and one >= 0.95 and centred or anchored >= 0.9                       -> 2 (step levels >= 0.9) or 3
+            sheet and two layers >= 0.6 (axis: the largest area of two-layer columns)  -> 4
+    through IoU of the TO with the domain cut by the TO's outline along a; >= THROUGH -> 1 (after 2/3, 4)
+  Precedence: 5, 1 (extrude), 2/3, 4, 1 (through cut). An axisymmetric part with a flat base is also a height
+  field; a height field of nearly full depth is also close to a through cut.
+  Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
+  Patterns (reported, any type; see patterns()): circular C_n (n >= 3) about a frame axis; linear along a frame
+  axis with its pitch and number of copies. Whole-part patterns only (a row of holes in one flange is not found).
+  Otherwise, segments of the medial axis (local_shape below; analyze.segments, describe): rod (s2 / s1 < ROD_T),
+  else plate (s3 / s2 < PLATE_T), else blob, from the principal axes of the TO near a medial point; blob points
+  segments that are elongated as a whole (s2 / s1 < ROD_T over the segment) are thick members: plate when their
+  section is flattened (s3 / s2 < BAR_T, w / t >= 1.5), else rod; a rod is
+  curved when the sagitta of a quadratic fit of its medial points (over its length) is >= CURVE x its radius;
+  a plate is a shell when not flat (analyze.FLAT). Joints (nodes, junctions, a mass smaller than the members it
+  touches) and fragments under FOLD count with their largest member neighbour; retained regions are left out.
+  Shares of rod 7, curved rod 8, plate 6, shell 9, mass 10: the largest kind's type when every other share is
+  < HYBRID_SHARE, else 11.
+
+Usage (from to/):  python classify.py CASE [CASE ...]      python classify.py --all DIR
+Writes CASE/results/classification.json.
+"""
+import argparse, glob, json, math, os, sys, time
+import numpy as np
+from scipy import ndimage as ndi
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import analyze
+
+TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
+         7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}
+KIND_TYPE = {'plate': 6, 'rod': 7, 'curved rod': 8, 'shell': 9, 'mass': 10}
+
+RES = 200
+MAX_VOX = 3e6
+AXISYM = 0.85
+SLAB = 2.0
+EXTRUDE = (0.8, 0.9, 0.9)       # full, one, section IoU
+HEIGHT = (0.95, 0.9)            # one, centred or anchored
+STEPPED = 0.9
+TWO = 0.6
+CURVE = 0.5
+HYBRID_SHARE = 0.15
+FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
+SAMPLES = 3000
+ROD_T = 0.45            # s2 / s1 below this: rod
+PLATE_T = 0.45          # else s3 / s2 below this: plate (0.67, w / t >= 1.5, put plate noise at rod junctions)
+PATTERN = 0.9           # a pattern's copies map this share of the TO onto the TO
+PAT_DIP = 0.2           # ... and some shorter shift maps at most PATTERN - PAT_DIP (not a prism)
+MAX_N = 24
+BAR_T = 1 / 1.5         # an elongated mass segment is a plate when s3 / s2 < BAR_T (a bar w x t, w / t >= 1.5)
+THROUGH = 0.8           # through cut: IoU of the TO with the domain cut by the TO's outline along an axis
+
+
+def grid(dom, to, res=RES):
+    pd, pt = dom.reshape(-1, 3), to.reshape(-1, 3)
+    lo, hi = np.minimum(pd.min(0), pt.min(0)), np.maximum(pd.max(0), pt.max(0))
+    h = max(np.linalg.norm(hi - lo) / res, (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
+    lo = lo - h
+    shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
+    D, _ = analyze.voxelize(dom, lo, shape, h)
+    V, _ = analyze.voxelize(to, lo, shape, h)
+    V, clean = analyze.cleanup(V, D)
+    return D, V, lo, h, clean
+
+
+def axisym(V, D, ax):
+    """Best IoU of V with its revolved image about axis ax (through the domain's or the TO's centroid). Each ring
+    (radius bin, position along ax) is filled when V holds at least half of its lattice points, counted on the
+    whole ring (also outside the grid)."""
+    best = 0.0
+    u = [k for k in range(3) if k != ax]
+    P = np.argwhere(V)
+    for c in (np.argwhere(D).mean(0), P.mean(0)):
+        rb = np.round(np.hypot(P[:, u[0]] - c[u[0]], P[:, u[1]] - c[u[1]])).astype(int)
+        m = int(rb.max()) + 2
+        g = np.arange(-m, m + 1)                                      # lattice points per ring, whole plane
+        fx, fy = c[u[0]] % 1, c[u[1]] % 1
+        rr = np.round(np.hypot(g[:, None] - fx, g[None, :] - fy)).astype(int).ravel()
+        N = np.bincount(rr[rr <= m], minlength=m + 1)
+        key = rb * V.shape[ax] + P[:, ax]
+        o = np.bincount(key)
+        full = o[key] >= 0.5 * N[rb]                                  # V's points in filled rings
+        nf = np.flatnonzero(o >= 0.5 * N[np.arange(len(o)) // V.shape[ax]])
+        rev = int(N[nf // V.shape[ax]].sum())                         # points of the revolved image
+        inter = int(full.sum())
+        best = max(best, inter / max(len(P) + rev - inter, 1))
+    return best
+
+
+def filled_rings(P, c, u, ax, n_ax, frac=0.9):
+    """Mask of the points P in rings about axis ax (through c) that P fills to >= frac (the revolved part)."""
+    rb = np.round(np.hypot(P[:, u[0]] - c[u[0]], P[:, u[1]] - c[u[1]])).astype(int)
+    m = int(rb.max()) + 2
+    g = np.arange(-m, m + 1)
+    rr = np.round(np.hypot(g[:, None] - c[u[0]] % 1, g[None, :] - c[u[1]] % 1)).astype(int).ravel()
+    N = np.bincount(rr[rr <= m], minlength=m + 1)
+    key = rb * n_ax + P[:, ax]
+    o = np.bincount(key)
+    return o[key] >= frac * N[rb]
+
+
+def patterns(V, D, h):
+    """Circular and linear patterns of the whole part (frame axes; directions reported by the caller).
+    Circular: about each frame axis through the domain's or the TO's centroid, on the TO voxels outside the
+    rings the TO fills (hub, rim: they map at every angle), the largest n (3..MAX_N) whose rotations by
+    2 pi k / n (k = 1 .. n / 2) each map >= PATTERN of them into the TO (within one voxel), while the rotation
+    by pi / n maps at most PATTERN - PAT_DIP (a compact part maps at every angle).
+    Linear: along each frame axis, on the TO outside the lines it fills along the axis (chords, a base plate:
+    they map at every shift), score(s) = |V & dilated V shifted by s| / |V & D shifted by s| (the TO that is
+    mapped into the domain); the pitch is the smallest s with score >= PATTERN, with a score <= PATTERN -
+    PAT_DIP at some shorter shift (a prism along the axis repeats at every shift: not a pattern); copies:
+    1 + the largest k with score(k x pitch +- 1) >= PATTERN; pitch refined as that shift / k."""
+    B = ndi.binary_dilation(V, np.ones((3, 3, 3)))
+    P0 = np.argwhere(V)
+    if len(P0) > 400000:
+        P0 = P0[np.random.default_rng(0).choice(len(P0), 400000, replace=False)]
+    circ = []
+    for ax in range(3):
+        u = [k for k in range(3) if k != ax]
+        best = None
+        for c in (np.argwhere(D).mean(0), P0.mean(0)):
+            P = P0[~filled_rings(P0, c, u, ax, V.shape[ax])]
+            if len(P) < 0.05 * len(P0):
+                continue
+            x, y = P[:, u[0]] - c[u[0]], P[:, u[1]] - c[u[1]]
+
+            def score(t):
+                q = P.copy()
+                q[:, u[0]] = np.round(c[u[0]] + x * math.cos(t) - y * math.sin(t))
+                q[:, u[1]] = np.round(c[u[1]] + x * math.sin(t) + y * math.cos(t))
+                ok = np.all((q >= 0) & (q < V.shape), 1)
+                return float(B[tuple(q[ok].T)].sum() / len(q))
+            for n in range(MAX_N, 2, -1):
+                if score(2 * math.pi / n) < PATTERN:
+                    continue
+                sc = [score(2 * math.pi * k / n) for k in range(2, n // 2 + 1)]
+                if all(v >= PATTERN for v in sc) and score(math.pi / n) <= PATTERN - PAT_DIP:
+                    if best is None or n > best['n']:
+                        best = dict(axis=ax, n=n, score=round(min([score(2 * math.pi / n)] + sc), 3))
+                    break
+        if best:
+            circ.append(best)
+    lin = []
+    for ax in range(3):
+        n = V.shape[ax]
+        full = np.expand_dims(V.sum(ax) >= 0.9 * np.maximum(D.sum(ax), 1), ax)   # lines the TO fills along ax
+        Vp = V & ~full                                                           # (a chord, a base plate)
+        if Vp.sum() < 0.05 * V.sum():
+            continue
+        Bp = ndi.binary_dilation(Vp, np.ones((3, 3, 3)))
+        ext = np.flatnonzero(Vp.any(axis=tuple(k for k in range(3) if k != ax)))
+        span = ext[-1] - ext[0] + 1
+        sc = [1.0]
+        for s_ in range(1, span):
+            a0 = np.take(Vp, range(0, n - s_), ax)
+            a1 = np.take(Bp, range(s_, n), ax)
+            d1 = np.take(D, range(s_, n), ax)
+            den = (a0 & d1).sum()
+            sc.append(float((a0 & a1).sum() / den) if den else 0.0)
+        for p in range(2, len(sc) // 2):
+            if sc[p] >= PATTERN and min(sc[1:p]) <= PATTERN - PAT_DIP and sc[p] >= sc[p + 1] and sc[p] >= sc[p - 1]:
+                k, at = 1, p
+                while True:                                  # next copy near (k + 1) x the refined pitch
+                    j0 = int(round((k + 1) * at / k))
+                    w = [j for j in range(j0 - 1, j0 + 2) if j < len(sc)]
+                    if not w or max(sc[j] for j in w) < PATTERN:
+                        break
+                    k += 1
+                    at = max(w, key=lambda j: sc[j])
+                lin.append(dict(axis=ax, pitch=round(at / k * h, 6), copies=k + 1, score=round(sc[p], 3)))
+                break
+    return dict(circular=circ, linear=lin)
+
+
+def through(V, D, ax):
+    """IoU of V with the domain cut by V's outline along ax (V = domain minus a through cut: 1)."""
+    P = np.expand_dims(V.any(ax), ax) & D
+    return float((P & V).sum() / max((P | V).sum(), 1))
+
+
+def area(V, ax, h):
+    return float(V.any(ax).sum() * h * h)
+
+
+def slab(V, D, ax, h):
+    proj = area(V, ax, h)
+    ext = np.flatnonzero(D.any(axis=tuple(k for k in range(3) if k != ax)))
+    depth = (ext[-1] - ext[0] + 1) * h
+    return float(math.sqrt(proj) / depth)
+
+
+def decide_global(G):
+    """Type from the global tests, with the test that decided and its margins; None when none applies."""
+    a5 = max(G, key=lambda g: g['axisym'])
+    if a5['axisym'] >= AXISYM:
+        return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM)
+    ex = [g for g in G if g['full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['section_iou'] >= EXTRUDE[2]]
+    if ex:
+        g = max(ex, key=lambda g: g['full'])
+        return 1, 'extrude along %s (full %.3f, one %.3f, sections %.3f)' % (g['axis'], g['full'], g['one'],
+                                                                              g['section_iou'])
+    hf = [g for g in G if g['slab'] >= SLAB and g['one'] >= HEIGHT[0] and max(g['centred'], g['anchored']) >= HEIGHT[1]]
+    if hf:
+        g = max(hf, key=lambda g: g['one'])
+        t = 2 if g['step_levels'] >= STEPPED else 3
+        return t, '%s along %s (slab %.2f, one %.3f, %s %.3f, step levels %.3f)' % (
+            TYPES[t], g['axis'], g['slab'], g['one'], 'centred' if g['centred'] >= g['anchored'] else 'anchored',
+            max(g['centred'], g['anchored']), g['step_levels'])
+    sw = [g for g in G if g['slab'] >= SLAB and g['two_layers'] >= TWO]
+    if sw:                                   # the axis whose two layers cover the largest area (the face sheets)
+        g = max(sw, key=lambda g: g['two_layers'] * g['area'])
+        return 4, 'sandwich across %s (two layers %.3f of the columns)' % (g['axis'], g['two_layers'])
+    g = max(G, key=lambda g: g['through'])
+    if g['through'] >= THROUGH:
+        return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH)
+    return None, None
+
+
+def local_shape(V, K, rng):
+    """analyze.local_shape with separate limits: at a medial point, the principal axes (s1 >= s2 >= s3) of the TO
+    within SHAPE_R x r give rod when s2 / s1 < ROD_T, else plate when s3 / s2 < PLATE_T, else blob. A thick
+    member (section w x t, w / t about 2: cantilever Case 9's flanges) is blob here; segments3d resolves it."""
+    T0 = analyze.SHAPE_T
+    try:
+        analyze.SHAPE_T = None
+        return _local_shape(V, K, rng)
+    finally:
+        analyze.SHAPE_T = T0
+
+
+def _local_shape(V, K, rng):
+    import math
+    from scipy.spatial import cKDTree
+    DT = ndi.distance_transform_edt(np.pad(V, 1))[1:-1, 1:-1, 1:-1]
+    ridge = V & (DT >= ndi.maximum_filter(DT, 3) - analyze.RIDGE_TOL) & (DT >= 1.0) & ~K
+    R = np.argwhere(ridge)
+    if len(R) == 0:
+        return None
+    if len(R) > SAMPLES:
+        R = R[rng.choice(len(R), SAMPLES, replace=False)]
+    rad = np.maximum(analyze.SHAPE_R * DT[tuple(R.T)], analyze.SHAPE_MINR)
+    kind, vec = [], []
+    for p, r in zip(R, rad):
+        ri = int(math.ceil(r))
+        a = np.maximum(p - ri, 0)
+        b = np.minimum(p + ri + 1, V.shape)
+        sub = V[a[0]:b[0], a[1]:b[1], a[2]:b[2]]
+        g = np.indices(sub.shape).reshape(3, -1).T + a - p
+        ball = (np.sum(g * g, 1) <= r * r).reshape(sub.shape) & sub
+        lab, _ = ndi.label(ball, np.ones((3, 3, 3)))
+        c = tuple(p - a)
+        q = np.argwhere(lab == lab[c]) + a - p if lab[c] else np.zeros((1, 3))
+        e, Ev = np.linalg.eigh(np.cov(q.T) if len(q) > 3 else np.eye(3))
+        s = np.sqrt(np.maximum(e[::-1], 1e-12))
+        Ev = Ev[:, ::-1]
+        if s[1] / s[0] < ROD_T:
+            kind.append('rod'); vec.append(Ev[:, 0])
+        elif s[2] / s[1] < PLATE_T:
+            kind.append('plate'); vec.append(Ev[:, 2])
+        else:
+            kind.append('blob'); vec.append(np.zeros(3))
+    kind = np.array(kind)
+    vec = np.array(vec)
+    nb = cKDTree(R).query(R, min(analyze.SMOOTH_K, len(R)))[1]
+    codes = np.searchsorted(['blob', 'plate', 'rod'], kind)
+    votes = np.stack([(codes[nb] == c).sum(1) for c in range(3)], 1)
+    kind = np.array(['blob', 'plate', 'rod'])[np.argmax(votes, 1)]
+    vec = np.where((kind == 'blob')[:, None], 0.0, vec)
+    return dict(DT=DT, R=R, kind=kind, vec=vec)
+
+
+def segments3d(V, D, lo, h, diag, seed=0):
+    rng = np.random.default_rng(seed)
+    K, _ = analyze.retained(V, D, h, diag)
+    sh = local_shape(V, K, rng)
+    if sh is None:
+        return [dict(id=1, kind='retained', share=1.0)]
+    L, info = analyze.segments(V, K, sh)
+    segs = analyze.describe(L, info, V, D, sh, lo, h)
+    DT = sh['DT']
+    ridge = V & (DT >= ndi.maximum_filter(DT, 3) - analyze.RIDGE_TOL) & (DT >= 1.0)
+    rl, rp, rr = L[ridge], np.argwhere(ridge) * h, DT[ridge] * h
+    for s in segs:                           # an elongated mass segment is a thick member: a bar (plate when its
+        if s['kind'] != 'mass':              # section is flattened) or a rod
+            continue
+        Q = np.argwhere(L == s['id'])
+        if len(Q) < 10:
+            continue
+        e, E = np.linalg.eigh(np.cov(Q.T))
+        sd = np.sqrt(np.maximum(e[::-1], 1e-12))
+        s['elongation'] = round(float(sd[1] / sd[0]), 3)
+        s['section'] = round(float(sd[2] / sd[1]), 3)
+        if sd[1] / sd[0] < ROD_T:
+            s['kind'] = 'plate' if sd[2] / sd[1] < BAR_T else 'rod'
+            s['thick_member'] = True
+            if s['kind'] == 'rod':
+                s['length'] = round(float(np.sqrt(12) * sd[0] * h), 4)
+                s['straightness'] = 0.0
+                s['thickness'] = round(float(np.sqrt(12) * sd[1] * h), 4)
+    for s in segs:                           # curvature: sagitta of a quadratic fit of the medial points, in radii
+        if s['kind'] not in ('rod', 'curved rod') or s.get('thick_member'):
+            continue
+        P, r = rp[rl == s['id']], rr[rl == s['id']]
+        c = P.mean(0)
+        a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
+        t = (P - c) @ a
+        d = (P - c) - np.outer(t, a)
+        if len(t) < 8 or np.ptp(t) <= 0:
+            continue
+        T = np.stack([np.ones_like(t), t, t * t], 1)
+        b2 = np.linalg.lstsq(T, d, rcond=None)[0][2]
+        sag = float(np.linalg.norm(b2) * (np.ptp(t) / 2) ** 2)
+        s['sagitta'] = round(sag, 4)
+        s['curvature'] = round(sag / max(float(np.median(r)), h), 3)
+        s['kind'] = 'curved rod' if s['curvature'] >= CURVE else 'rod'
+    return segs
+
+
+def decide_3d(segs):
+    """Shares of the member kinds. Joints (node, junction, and a mass smaller than the members it touches) and
+    fragments under FOLD of the part count with their largest member neighbour."""
+    by = {s['id']: s for s in segs}
+    member = ('rod', 'curved rod', 'plate', 'shell')
+    eff = {}
+    for s in sorted(segs, key=lambda s: -s['share']):
+        k = s['kind']
+        if k == 'retained':
+            continue
+        nb = [by[i] for i in s['neighbours'] if i in by and by[i]['kind'] in member]
+        joint = k in ('node', 'junction') or (k == 'mass' and nb and s['share'] <= sum(n['share'] for n in nb))
+        if (joint or s['share'] < FOLD) and nb:
+            k = max(nb, key=lambda n: n['share'])['kind']
+        elif k in ('node', 'junction'):
+            k = s['joins']
+        eff[s['id']] = k
+    share = {}
+    for i, k in eff.items():
+        share[k] = share.get(k, 0) + by[i]['share']
+    tot = sum(share.values())
+    if tot == 0:
+        return 10, 'retained regions only', {}
+    share = {k: round(v / tot, 3) for k, v in share.items()}
+    top = max(share, key=share.get)
+    txt = ', '.join('%s %.0f %%' % (k, 100 * v) for k, v in sorted(share.items(), key=lambda x: -x[1]))
+    if all(v < HYBRID_SHARE for k, v in share.items() if k != top):
+        return KIND_TYPE[top], txt, share
+    return 11, txt, share
+
+
+def classify(dom_tris, to_tris, res=RES):
+    t0 = time.time()
+    Rf, dev = analyze.frame(dom_tris)
+    dom, to = dom_tris @ Rf, to_tris @ Rf
+    D, V, lo, h, clean = grid(dom, to, res)
+    diag = float(np.linalg.norm(np.ptp(dom.reshape(-1, 3), 0)))
+    G = analyze.constraint_tests(V, D)
+    for g, ax in zip(G, range(3)):
+        g['axisym'] = round(axisym(V, D, ax), 3)
+        g['slab'] = round(slab(V, D, ax, h), 3)
+        g['area'] = round(area(V, ax, h), 6)
+        g['through'] = round(through(V, D, ax), 3)
+    from skimage.measure import euler_number
+    chi = int(euler_number(V, connectivity=3))
+    comp = int(ndi.label(V, np.ones((3, 3, 3)))[1])
+    cav = int(ndi.label(~V)[1]) - 1                       # enclosed voids (the outside is one component)
+    topo = dict(components=comp, cavities=cav, tunnels=comp + cav - chi)
+    pat = patterns(V, D, h)
+    for p in pat['circular'] + pat['linear']:              # axis: frame name and direction in the input
+        p['direction'] = np.round(Rf[:, p['axis']], 6).tolist()
+        p['axis'] = 'xyz'[p['axis']]
+    t, why = decide_global(G)
+    if t == 5:
+        pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
+    segs, share = None, None
+    if t is None:
+        segs = segments3d(V, D, lo, h, diag)
+        t, why, share = decide_3d(segs)
+    return dict(type=t, type_name=TYPES[t], reason=why, frame=dict(R=np.round(Rf, 6).tolist(),
+                deviation_deg=np.round(dev, 2).tolist()), pitch=h, shape=list(V.shape), cleanup=clean,
+                topology=topo, patterns=pat, tests=G, shares=share, segments=segs, seconds=round(time.time() - t0, 1))
+
+
+def classify_case(case, res=RES, write=True):
+    fd, ft = analyze.find_pair(case)
+    r = classify(analyze.load_stl(fd), analyze.load_stl(ft), res)
+    r['case'] = os.path.relpath(case)
+    if write:
+        os.makedirs(os.path.join(case, 'results'), exist_ok=True)
+        json.dump(r, open(os.path.join(case, 'results', 'classification.json'), 'w'), indent=1, default=float)
+    return r
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('case', nargs='*'); ap.add_argument('--all'); ap.add_argument('--res', type=int, default=RES)
+    a = ap.parse_args()
+    cases = a.case or sorted(os.path.dirname(f) for f in
+                             glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True))
+    for c in cases:
+        r = classify_case(c, a.res)
+        pt = ['C%d about %s' % (c['n'], c['axis']) for c in r['patterns']['circular']] + \
+             ['%d x %.4g along %s' % (l['copies'], l['pitch'], l['axis']) for l in r['patterns']['linear']]
+        print('%-40s %2d %-13s %5.1f s  %s%s' % (r['case'], r['type'], r['type_name'], r['seconds'], r['reason'],
+                                                '  [patterns: %s]' % ', '.join(pt) if pt else ''))
+
+
+if __name__ == '__main__':
+    main()

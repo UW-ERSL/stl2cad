@@ -1,0 +1,9 @@
+{
+ "case": "../casestudies/cantilever/Case2",
+ "analyze_route": "height field",
+ "part_class": "2b",
+ "units_guess": "m",
+ "truss_test": null,
+ "route": "heightfield",
+ "command": "python run_plates.py ../casestudies/cantilever/Case2/Cantilever.STL ../casestudies/cantilever/Case2/Cantilever_finalIsoBinary.stl NAME --units m --mode heightfield"
+}

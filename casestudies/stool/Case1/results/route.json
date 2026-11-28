@@ -1,0 +1,31 @@
+{
+ "case": "../casestudies/stool/Case1",
+ "analyze_route": "3D",
+ "part_class": "4",
+ "units_guess": "m",
+ "truss_test": [
+  {
+   "check": "frame",
+   "ok": true,
+   "text": "frame deviation 0.0 deg (limit 1)"
+  },
+  {
+   "check": "box",
+   "ok": true,
+   "text": "domain fills 99 % of its box (limit 95 %)"
+  },
+  {
+   "check": "mirror",
+   "ok": true,
+   "text": "best axis-aligned mirror plane 1.00, normal x (limit 0.90)"
+  },
+  {
+   "check": "faces",
+   "ok": false,
+   "text": "medial material on the box faces 37 % (limit 80 %; 1162 medial voxels; -x 6 %, -y 6 %, -z 19 %, +x 6 %, +y 6 %, +z 12 %)"
+  }
+ ],
+ "route": "frame",
+ "command": "python swframe.py EXACT_ORIGINAL.py ../casestudies/stool/Case1/Stool_finalIsoBinary.stl NAME --units m --detail 3",
+ "note": "candidate: rods in the part class; swframe needs the exact model of the original (stl2cad.cli) and hubs; not tested for applicability"
+}

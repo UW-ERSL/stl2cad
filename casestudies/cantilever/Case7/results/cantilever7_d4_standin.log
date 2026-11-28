@@ -9,5 +9,6 @@ dimensions: 47 added
 equations: 33 added
 independent parameters: 31
 all features agree
+validation: PASS (sketch status not available: Truss, Base)
 
 stand-in: volume 10764.032, reference 10764.038 mm^3, difference volume 0.000 mm^3

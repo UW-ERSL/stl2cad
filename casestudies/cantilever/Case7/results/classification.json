@@ -1,0 +1,697 @@
+{
+ "type": 11,
+ "type_name": "hybrid",
+ "reason": "rod 61 %, plate 33 %, curved rod 6 %",
+ "frame": {
+  "R": [
+   [
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "deviation_deg": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "pitch": 0.0006472424731559204,
+ "shape": [
+  189,
+  66,
+  35
+ ],
+ "cleanup": {
+  "outside_domain": 0.0361,
+  "islands_removed": 0,
+  "voids_filled": 0,
+  "voids_kept": 0,
+  "components": 1
+ },
+ "topology": {
+  "components": 1,
+  "cavities": 0,
+  "tunnels": 6
+ },
+ "patterns": {
+  "circular": [],
+  "linear": []
+ },
+ "tests": [
+  {
+   "axis": "x",
+   "full": 0.0,
+   "one": 0.229,
+   "two": 0.401,
+   "two_layers": 0.031,
+   "section_iou": 0.034,
+   "centred": 0.004,
+   "anchored": 0.36,
+   "step_levels": 0.617,
+   "axisym": 0.0,
+   "slab": 0.183,
+   "area": 0.000482,
+   "through": 0.185
+  },
+  {
+   "axis": "y",
+   "full": 0.0,
+   "one": 0.58,
+   "two": 0.327,
+   "two_layers": 0.121,
+   "section_iou": 0.0,
+   "centred": 0.016,
+   "anchored": 0.76,
+   "step_levels": 0.934,
+   "axisym": 0.07,
+   "slab": 1.128,
+   "area": 0.002048,
+   "through": 0.13
+  },
+  {
+   "axis": "z",
+   "full": 0.075,
+   "one": 0.124,
+   "two": 0.871,
+   "two_layers": 0.52,
+   "section_iou": 0.195,
+   "centred": 0.835,
+   "anchored": 0.641,
+   "step_levels": 0.86,
+   "axisym": 0.0,
+   "slab": 1.834,
+   "area": 0.001354,
+   "through": 0.394
+  }
+ ],
+ "shares": {
+  "plate": 0.333,
+  "rod": 0.609,
+  "curved rod": 0.058
+ },
+ "segments": [
+  {
+   "id": 2,
+   "type": "rod",
+   "share": 0.101,
+   "face_contact": 0.28,
+   "neighbours": [
+    23,
+    32
+   ],
+   "thickness": 0.0037,
+   "axis": [
+    1.0,
+    -0.016,
+    0.018
+   ],
+   "length": 0.0563,
+   "straightness": 0.02,
+   "kind": "rod",
+   "taper": 1.14,
+   "sagitta": 0.0004,
+   "curvature": 0.197
+  },
+  {
+   "id": 3,
+   "type": "rod",
+   "share": 0.101,
+   "face_contact": 0.26,
+   "neighbours": [
+    22,
+    26,
+    31
+   ],
+   "thickness": 0.0041,
+   "axis": [
+    1.0,
+    -0.018,
+    -0.008
+   ],
+   "length": 0.0525,
+   "straightness": 0.025,
+   "kind": "rod",
+   "taper": 1.23,
+   "sagitta": 0.0003,
+   "curvature": 0.16
+  },
+  {
+   "id": 4,
+   "type": "rod",
+   "share": 0.021,
+   "face_contact": 0.38,
+   "neighbours": [
+    12,
+    34
+   ],
+   "thickness": 0.0026,
+   "axis": [
+    0.995,
+    0.009,
+    -0.1
+   ],
+   "length": 0.0305,
+   "straightness": 0.026,
+   "kind": "rod",
+   "taper": 1.01,
+   "sagitta": 0.0001,
+   "curvature": 0.081
+  },
+  {
+   "id": 5,
+   "type": "rod",
+   "share": 0.02,
+   "face_contact": 0.36,
+   "neighbours": [
+    30,
+    34
+   ],
+   "thickness": 0.0026,
+   "axis": [
+    0.996,
+    -0.001,
+    0.089
+   ],
+   "length": 0.0305,
+   "straightness": 0.024,
+   "kind": "rod",
+   "taper": 1.12,
+   "sagitta": 0.0006,
+   "curvature": 0.484
+  },
+  {
+   "id": 6,
+   "type": "rod",
+   "share": 0.028,
+   "face_contact": 0.4,
+   "neighbours": [
+    14,
+    28
+   ],
+   "thickness": 0.0026,
+   "axis": [
+    0.81,
+    -0.586,
+    0.007
+   ],
+   "length": 0.0298,
+   "straightness": 0.029,
+   "kind": "rod",
+   "taper": 1.02,
+   "sagitta": 0.0002,
+   "curvature": 0.128
+  },
+  {
+   "id": 7,
+   "type": "rod",
+   "share": 0.031,
+   "face_contact": 0.3,
+   "neighbours": [
+    15,
+    19
+   ],
+   "thickness": 0.0032,
+   "axis": [
+    0.811,
+    -0.585,
+    -0.002
+   ],
+   "length": 0.0287,
+   "straightness": 0.02,
+   "kind": "rod",
+   "taper": 1.19,
+   "sagitta": 0.0001,
+   "curvature": 0.092
+  },
+  {
+   "id": 8,
+   "type": "rod",
+   "share": 0.046,
+   "face_contact": 0.1,
+   "neighbours": [
+    32,
+    34
+   ],
+   "thickness": 0.0032,
+   "axis": [
+    0.727,
+    -0.686,
+    -0.011
+   ],
+   "length": 0.0362,
+   "straightness": 0.025,
+   "kind": "rod",
+   "taper": 1.06,
+   "sagitta": 0.0002,
+   "curvature": 0.12
+  },
+  {
+   "id": 9,
+   "type": "rod",
+   "share": 0.045,
+   "face_contact": 0.01,
+   "neighbours": [
+    33,
+    34
+   ],
+   "thickness": 0.0032,
+   "axis": [
+    0.731,
+    -0.682,
+    0.02
+   ],
+   "length": 0.0362,
+   "straightness": 0.03,
+   "kind": "rod",
+   "taper": 1.26,
+   "sagitta": 0.0005,
+   "curvature": 0.335
+  },
+  {
+   "id": 10,
+   "type": "rod",
+   "share": 0.04,
+   "face_contact": 0.2,
+   "neighbours": [
+    17,
+    24
+   ],
+   "thickness": 0.0032,
+   "axis": [
+    0.671,
+    0.741,
+    0.024
+   ],
+   "length": 0.0321,
+   "straightness": 0.026,
+   "kind": "rod",
+   "taper": 1.24,
+   "sagitta": 0.0002,
+   "curvature": 0.142
+  },
+  {
+   "id": 11,
+   "type": "rod",
+   "share": 0.043,
+   "face_contact": 0.11,
+   "neighbours": [
+    18,
+    27
+   ],
+   "thickness": 0.0032,
+   "axis": [
+    0.675,
+    0.738,
+    -0.009
+   ],
+   "length": 0.0348,
+   "straightness": 0.031,
+   "kind": "curved rod",
+   "taper": 1.12,
+   "sagitta": 0.0011,
+   "curvature": 0.687
+  },
+  {
+   "id": 12,
+   "type": "plate",
+   "share": 0.188,
+   "face_contact": 0.5,
+   "neighbours": [
+    4,
+    20,
+    24,
+    25,
+    27,
+    29,
+    30
+   ],
+   "thickness": 0.0026,
+   "normal": [
+    0.009,
+    1.0,
+    0.002
+   ],
+   "flatness": 0.146,
+   "kind": "plate"
+  },
+  {
+   "id": 13,
+   "type": "plate",
+   "share": 0.019,
+   "face_contact": 0.4,
+   "neighbours": [
+    19,
+    22
+   ],
+   "thickness": 0.0039,
+   "normal": [
+    -0.014,
+    0.013,
+    1.0
+   ],
+   "flatness": 0.1,
+   "kind": "plate"
+  },
+  {
+   "id": 14,
+   "type": "plate",
+   "share": 0.021,
+   "face_contact": 0.48,
+   "neighbours": [
+    6,
+    21,
+    23
+   ],
+   "thickness": 0.0039,
+   "normal": [
+    -0.015,
+    -0.056,
+    0.998
+   ],
+   "flatness": 0.086,
+   "kind": "plate"
+  },
+  {
+   "id": 15,
+   "type": "plate",
+   "share": 0.008,
+   "face_contact": 0.34,
+   "neighbours": [
+    7,
+    27
+   ],
+   "thickness": 0.0026,
+   "normal": [
+    0.132,
+    0.192,
+    0.973
+   ],
+   "flatness": 0.136,
+   "kind": "plate"
+  },
+  {
+   "id": 16,
+   "type": "plate",
+   "share": 0.005,
+   "face_contact": 0.5,
+   "neighbours": [
+    24,
+    28
+   ],
+   "thickness": 0.0026,
+   "normal": [
+    -0.004,
+    -0.086,
+    0.996
+   ],
+   "flatness": 0.084,
+   "kind": "plate"
+  },
+  {
+   "id": 17,
+   "type": "plate",
+   "share": 0.011,
+   "face_contact": 0.0,
+   "neighbours": [
+    10,
+    32
+   ],
+   "thickness": 0.0039,
+   "normal": [
+    0.055,
+    0.107,
+    0.993
+   ],
+   "flatness": 0.132,
+   "kind": "plate"
+  },
+  {
+   "id": 18,
+   "type": "plate",
+   "share": 0.015,
+   "face_contact": 0.0,
+   "neighbours": [
+    11,
+    31,
+    33
+   ],
+   "thickness": 0.0039,
+   "normal": [
+    0.001,
+    0.053,
+    0.999
+   ],
+   "flatness": 0.085,
+   "kind": "plate"
+  },
+  {
+   "id": 19,
+   "type": "plate",
+   "share": 0.003,
+   "face_contact": 0.25,
+   "neighbours": [
+    7,
+    13
+   ],
+   "thickness": 0.0037,
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flatness": 0.0,
+   "kind": "plate"
+  },
+  {
+   "id": 20,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.63,
+   "neighbours": [
+    12
+   ],
+   "thickness": 0.0013,
+   "kind": "plate",
+   "elongation": 0.415,
+   "section": 0.15,
+   "thick_member": true
+  },
+  {
+   "id": 21,
+   "type": "blob",
+   "share": 0.019,
+   "face_contact": 0.6,
+   "neighbours": [
+    14
+   ],
+   "thickness": 0.0039,
+   "kind": "mass",
+   "elongation": 0.597,
+   "section": 0.647
+  },
+  {
+   "id": 22,
+   "type": "blob",
+   "share": 0.036,
+   "face_contact": 0.59,
+   "neighbours": [
+    3,
+    13
+   ],
+   "thickness": 0.0059,
+   "kind": "rod",
+   "elongation": 0.277,
+   "section": 0.69,
+   "thick_member": true,
+   "length": 0.0214,
+   "straightness": 0.0
+  },
+  {
+   "id": 23,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.53,
+   "neighbours": [
+    2,
+    14
+   ],
+   "thickness": 0.0037,
+   "kind": "mass",
+   "elongation": 0.678,
+   "section": 0.718
+  },
+  {
+   "id": 24,
+   "type": "blob",
+   "share": 0.038,
+   "face_contact": 0.67,
+   "neighbours": [
+    10,
+    12,
+    16
+   ],
+   "thickness": 0.0026,
+   "kind": "junction",
+   "joins": "plate"
+  },
+  {
+   "id": 25,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.73,
+   "neighbours": [
+    12
+   ],
+   "thickness": 0.0024,
+   "kind": "rod",
+   "elongation": 0.141,
+   "section": 0.896,
+   "thick_member": true,
+   "length": 0.0174,
+   "straightness": 0.0
+  },
+  {
+   "id": 26,
+   "type": "blob",
+   "share": 0.003,
+   "face_contact": 0.0,
+   "neighbours": [
+    3
+   ],
+   "thickness": 0.0013,
+   "kind": "plate",
+   "elongation": 0.301,
+   "section": 0.451,
+   "thick_member": true
+  },
+  {
+   "id": 27,
+   "type": "blob",
+   "share": 0.031,
+   "face_contact": 0.56,
+   "neighbours": [
+    11,
+    12,
+    15
+   ],
+   "thickness": 0.0037,
+   "kind": "junction",
+   "joins": "plate"
+  },
+  {
+   "id": 28,
+   "type": "blob",
+   "share": 0.005,
+   "face_contact": 0.41,
+   "neighbours": [
+    6,
+    16
+   ],
+   "thickness": 0.0026,
+   "kind": "mass",
+   "elongation": 0.877,
+   "section": 0.603
+  },
+  {
+   "id": 29,
+   "type": "blob",
+   "share": 0.005,
+   "face_contact": 0.54,
+   "neighbours": [
+    12
+   ],
+   "thickness": 0.0013,
+   "kind": "plate",
+   "elongation": 0.137,
+   "section": 0.589,
+   "thick_member": true
+  },
+  {
+   "id": 30,
+   "type": "blob",
+   "share": 0.008,
+   "face_contact": 0.53,
+   "neighbours": [
+    5,
+    12
+   ],
+   "thickness": 0.0027,
+   "kind": "rod",
+   "elongation": 0.103,
+   "section": 0.677,
+   "thick_member": true,
+   "length": 0.0264,
+   "straightness": 0.0
+  },
+  {
+   "id": 31,
+   "type": "blob",
+   "share": 0.009,
+   "face_contact": 0.0,
+   "neighbours": [
+    3,
+    18
+   ],
+   "thickness": 0.0037,
+   "kind": "mass",
+   "elongation": 0.555,
+   "section": 0.874
+  },
+  {
+   "id": 32,
+   "type": "blob",
+   "share": 0.018,
+   "face_contact": 0.01,
+   "neighbours": [
+    2,
+    8,
+    17
+   ],
+   "thickness": 0.0037,
+   "kind": "node",
+   "joins": "rod"
+  },
+  {
+   "id": 33,
+   "type": "blob",
+   "share": 0.005,
+   "face_contact": 0.0,
+   "neighbours": [
+    9,
+    18
+   ],
+   "thickness": 0.0037,
+   "kind": "mass",
+   "elongation": 0.883,
+   "section": 0.867
+  },
+  {
+   "id": 34,
+   "type": "blob",
+   "share": 0.05,
+   "face_contact": 0.43,
+   "neighbours": [
+    4,
+    5,
+    8,
+    9
+   ],
+   "thickness": 0.0026,
+   "kind": "node",
+   "joins": "rod"
+  }
+ ],
+ "seconds": 2.3,
+ "case": "../casestudies/cantilever/Case7"
+}
