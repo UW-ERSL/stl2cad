@@ -1,7 +1,7 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "plate 46 %, shell 40 %, rod 14 %",
+ "reason": "plate 49 %, shell 30 %, rod 21 %",
  "direction": null,
  "frame": {
   "R": [
@@ -60,6 +60,8 @@
    "centred": 0.885,
    "anchored": 0.729,
    "step_levels": 0.543,
+   "core_full": 0.036,
+   "full80": 0.165,
    "axisym": 0.038,
    "slab": 1.093,
    "area": 0.001941,
@@ -80,6 +82,8 @@
    "centred": 0.052,
    "anchored": 0.477,
    "step_levels": 0.6,
+   "core_full": 0.0,
+   "full80": 0.0,
    "axisym": 0.261,
    "slab": 0.539,
    "area": 0.002042,
@@ -100,6 +104,8 @@
    "centred": 0.944,
    "anchored": 0.275,
    "step_levels": 0.622,
+   "core_full": 0.064,
+   "full80": 0.095,
    "axisym": 0.0,
    "slab": 1.758,
    "area": 0.002643,
@@ -112,9 +118,9 @@
   }
  ],
  "shares": {
-  "shell": 0.404,
-  "plate": 0.455,
-  "rod": 0.141
+  "shell": 0.301,
+  "plate": 0.486,
+  "rod": 0.214
  },
  "segments": [
   {
@@ -137,7 +143,7 @@
    "kind": "rod",
    "taper": 1.04,
    "sagitta": 0.0005,
-   "curvature": 0.179
+   "curvature": 0.0251
   },
   {
    "id": 3,
@@ -159,7 +165,7 @@
    "kind": "rod",
    "taper": 1.0,
    "sagitta": 0.0003,
-   "curvature": 0.102
+   "curvature": 0.0141
   },
   {
    "id": 4,
@@ -181,7 +187,7 @@
    "kind": "rod",
    "taper": 1.06,
    "sagitta": 0.0002,
-   "curvature": 0.078
+   "curvature": 0.0132
   },
   {
    "id": 5,
@@ -203,7 +209,7 @@
    "kind": "rod",
    "taper": 1.1,
    "sagitta": 0.0003,
-   "curvature": 0.09
+   "curvature": 0.0169
   },
   {
    "id": 6,
@@ -875,13 +881,10 @@
     2,
     23
    ],
-   "thickness": 0.0082,
-   "kind": "rod",
+   "thickness": 0.0032,
+   "kind": "mass",
    "elongation": 0.449,
-   "section": 0.779,
-   "thick_member": true,
-   "length": 0.0182,
-   "straightness": 0.0
+   "section": 0.779
   },
   {
    "id": 41,
@@ -1018,6 +1021,6 @@
    "joins": "plate"
   }
  ],
- "seconds": 3.3,
+ "seconds": 3.5,
  "case": "../casestudies/knuckle/Case3"
 }

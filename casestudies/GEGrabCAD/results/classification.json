@@ -1,7 +1,7 @@
 {
- "type": 7,
- "type_name": "rod frame",
- "reason": "rod 88 %, shell 8 %, plate 4 %",
+ "type": 11,
+ "type_name": "hybrid",
+ "reason": "mass 83 %, shell 10 %, plate 6 %",
  "direction": null,
  "frame": {
   "R": [
@@ -60,6 +60,8 @@
    "centred": 0.05,
    "anchored": 0.988,
    "step_levels": 0.415,
+   "core_full": 0.036,
+   "full80": 0.108,
    "axisym": 0.207,
    "slab": 1.035,
    "area": 10.046383,
@@ -80,6 +82,8 @@
    "centred": 0.458,
    "anchored": 0.72,
    "step_levels": 0.326,
+   "core_full": 0.492,
+   "full80": 0.517,
    "axisym": 0.412,
    "slab": 0.645,
    "area": 7.136114,
@@ -100,6 +104,8 @@
    "centred": 0.737,
    "anchored": 0.986,
    "step_levels": 0.459,
+   "core_full": 0.494,
+   "full80": 0.482,
    "axisym": 0.253,
    "slab": 3.64,
    "area": 17.971471,
@@ -112,49 +118,75 @@
   },
   {
    "axis": "t1",
-   "full": 0.163,
-   "one": 0.738,
-   "two": 0.148,
-   "two_layers": 0.017,
-   "section_iou": 0.08,
-   "centred": 0.195,
-   "anchored": 0.972,
-   "step_levels": 0.446,
-   "axisym": 0.21,
-   "slab": 1.398,
-   "area": 11.821573,
-   "through": 0.503,
+   "full": 0.459,
+   "one": 0.363,
+   "two": 0.474,
+   "two_layers": 0.04,
+   "section_iou": 0.343,
+   "centred": 0.393,
+   "anchored": 0.86,
+   "step_levels": 0.502,
+   "core_full": 0.509,
+   "full80": 0.523,
+   "axisym": 0.41,
+   "slab": 0.819,
+   "area": 8.19118,
+   "through": 0.505,
    "direction": [
-    0.98132,
-    -0.003043,
-    -0.192356
+    0.022451,
+    -0.996968,
+    -0.074503
    ]
   },
   {
    "axis": "t2",
-   "full": 0.424,
-   "one": 0.638,
-   "two": 0.343,
-   "two_layers": 0.287,
-   "section_iou": 0.032,
-   "centred": 0.631,
-   "anchored": 0.978,
-   "step_levels": 0.494,
-   "axisym": 0.243,
-   "slab": 3.585,
-   "area": 18.747418,
-   "through": 0.603,
+   "full": 0.179,
+   "one": 0.737,
+   "two": 0.159,
+   "two_layers": 0.027,
+   "section_iou": 0.068,
+   "centred": 0.221,
+   "anchored": 0.97,
+   "step_levels": 0.404,
+   "core_full": 0.161,
+   "full80": 0.228,
+   "axisym": 0.207,
+   "slab": 1.497,
+   "area": 12.154654,
+   "through": 0.505,
    "direction": [
-    -0.192246,
-    0.021836,
-    -0.981104
+    -0.974498,
+    -0.038466,
+    0.221073
+   ]
+  },
+  {
+   "axis": "t3",
+   "full": 0.42,
+   "one": 0.644,
+   "two": 0.335,
+   "two_layers": 0.268,
+   "section_iou": 0.037,
+   "centred": 0.61,
+   "anchored": 0.976,
+   "step_levels": 0.496,
+   "core_full": 0.456,
+   "full80": 0.448,
+   "axisym": 0.242,
+   "slab": 3.599,
+   "area": 18.898142,
+   "through": 0.597,
+   "direction": [
+    -0.222887,
+    0.051937,
+    -0.97346
    ]
   }
  ],
  "shares": {
-  "rod": 0.882,
-  "shell": 0.078,
-  "plate": 0.04
+  "mass": 0.832,
+  "shell": 0.105,
+  "plate": 0.062
  },
  "segments": [
   {
@@ -285,13 +317,10 @@
     4,
     9
    ],
-   "thickness": 0.5276,
-   "kind": "rod",
+   "thickness": 0.1725,
+   "kind": "mass",
    "elongation": 0.386,
-   "section": 0.953,
-   "thick_member": true,
-   "length": 1.3682,
-   "straightness": 0.0
+   "section": 0.953
   },
   {
    "id": 9,
@@ -309,13 +338,10 @@
     8,
     10
    ],
-   "thickness": 2.086,
-   "kind": "rod",
+   "thickness": 0.2588,
+   "kind": "mass",
    "elongation": 0.356,
-   "section": 0.874,
-   "thick_member": true,
-   "length": 5.8628,
-   "straightness": 0.0
+   "section": 0.874
   },
   {
    "id": 10,
@@ -332,6 +358,6 @@
    "section": 0.685
   }
  ],
- "seconds": 10.3,
+ "seconds": 12.5,
  "case": "../casestudies/GEGrabCAD"
 }

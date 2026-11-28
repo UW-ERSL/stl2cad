@@ -216,3 +216,23 @@ cut IoU 0.74) reads as hybrid.
 
     python testbed/exact_models.py && python testbed/run_classify.py
     python classify.py --all ../casestudies
+
+### Noise (`testbed/tonoise.py`, `run_noise.py`, `noise_sweep.py`)
+
+`tonoise.to_like` turns an exact model into a TO-like STL: element densities on a grid that fills the domain's
+box (element size = thinnest member / per_t), a Gaussian density filter normalized within the domain, density noise
+smoothed over one element, marching cubes at an iso level, Taubin smoothing, optional islands and pinholes.
+`run_noise.py` classifies 6 noise variants of every exact model (base: per_t 3, filter 0.8 element, iso 0.5, noise
+0.1, debris; iso 0.4; iso 0.6; coarse: per_t 2, filter 1.0; wide: per_t 5, filter 1.5; rotated). Stepped (2) and
+continuous (3) height fields count as one family: the filter turns each step into a ramp, and on slender members
+the two overlap. `noise_sweep.py` varies one parameter at a time. Reports: `testbed/reports/`.
+
+Result (2026-11-28): every variant except "coarse" passes on all 20 models; "coarse" fails on the rod frame, curved
+rods, flanges and hybrid (members of 2 elements blur into mass) and on the ribs' copy count. Sweep, with the other
+parameters at base: all models classify correctly for per_t >= 3, filter sigma <= 0.5 element, iso 0.3-0.5 and
+density noise <= 0.1. The first failures: per_t 2.5 (square bars), sigma 1.0 (flanges) and 1.5 (stepped, rod frame,
+curved rods, hybrid), iso 0.4 (stepped) and 0.6-0.7 (rods thin), noise 0.2 (ribs, stepped, flanges, plates, rod
+frame). Changes the noise forced: extrude by the interior column fill (core full, outline eroded by 3 voxels),
+axisymmetry contrast against the other axes, rod curvature as sagitta / length, joints left out of the shares,
+hybrid by share or by proper rods, thick members by elongation and section (fitted on five shapes), robust TO
+directions (faces near the domain boundary left out, axis re-estimated from the faces normal to it).

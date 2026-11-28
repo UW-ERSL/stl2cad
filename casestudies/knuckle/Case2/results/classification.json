@@ -1,7 +1,7 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "mass 56 %, plate 40 %, shell 4 %",
+ "reason": "mass 58 %, plate 38 %, shell 4 %",
  "direction": null,
  "frame": {
   "R": [
@@ -60,6 +60,8 @@
    "centred": 0.983,
    "anchored": 0.591,
    "step_levels": 0.469,
+   "core_full": 0.253,
+   "full80": 0.303,
    "axisym": 0.028,
    "slab": 1.241,
    "area": 0.002506,
@@ -80,6 +82,8 @@
    "centred": 0.08,
    "anchored": 0.755,
    "step_levels": 0.612,
+   "core_full": 0.121,
+   "full80": 0.097,
    "axisym": 0.428,
    "slab": 1.113,
    "area": 0.002518,
@@ -100,6 +104,8 @@
    "centred": 0.996,
    "anchored": 0.598,
    "step_levels": 0.562,
+   "core_full": 0.626,
+   "full80": 0.551,
    "axisym": 0.0,
    "slab": 1.664,
    "area": 0.0025,
@@ -112,9 +118,9 @@
   }
  ],
  "shares": {
-  "mass": 0.557,
-  "plate": 0.405,
-  "shell": 0.038
+  "mass": 0.58,
+  "plate": 0.38,
+  "shell": 0.039
  },
  "segments": [
   {
@@ -471,13 +477,10 @@
    "neighbours": [
     5
    ],
-   "thickness": 0.006,
-   "kind": "rod",
+   "thickness": 0.0057,
+   "kind": "mass",
    "elongation": 0.43,
-   "section": 0.872,
-   "thick_member": true,
-   "length": 0.014,
-   "straightness": 0.0
+   "section": 0.872
   },
   {
    "id": 22,
@@ -511,6 +514,6 @@
    "joins": "plate"
   }
  ],
- "seconds": 5.7,
+ "seconds": 5.6,
  "case": "../casestudies/knuckle/Case2"
 }

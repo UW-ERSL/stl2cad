@@ -64,6 +64,8 @@
    "centred": 0.998,
    "anchored": 0.435,
    "step_levels": 0.304,
+   "core_full": 0.502,
+   "full80": 0.509,
    "axisym": 0.24,
    "slab": 1.326,
    "area": 0.002857,
@@ -84,6 +86,8 @@
    "centred": 0.596,
    "anchored": 0.843,
    "step_levels": 0.797,
+   "core_full": 0.525,
+   "full80": 0.486,
    "axisym": 0.313,
    "slab": 1.151,
    "area": 0.002691,
@@ -104,6 +108,8 @@
    "centred": 0.998,
    "anchored": 0.776,
    "step_levels": 0.773,
+   "core_full": 0.815,
+   "full80": 0.755,
    "axisym": 0.374,
    "slab": 2.114,
    "area": 0.004032,
@@ -113,10 +119,54 @@
     0.0,
     1.0
    ]
+  },
+  {
+   "axis": "t1",
+   "full": 0.342,
+   "one": 0.634,
+   "two": 0.272,
+   "two_layers": 0.003,
+   "section_iou": 0.0,
+   "centred": 0.547,
+   "anchored": 0.776,
+   "step_levels": 0.668,
+   "core_full": 0.451,
+   "full80": 0.418,
+   "axisym": 0.278,
+   "slab": 1.169,
+   "area": 0.002773,
+   "through": 0.615,
+   "direction": [
+    -0.076772,
+    0.997028,
+    0.006464
+   ]
+  },
+  {
+   "axis": "t2",
+   "full": 0.381,
+   "one": 0.381,
+   "two": 0.609,
+   "two_layers": 0.0,
+   "section_iou": 0.183,
+   "centred": 0.678,
+   "anchored": 0.584,
+   "step_levels": 0.344,
+   "core_full": 0.47,
+   "full80": 0.451,
+   "axisym": 0.232,
+   "slab": 1.369,
+   "area": 0.003045,
+   "through": 0.693,
+   "direction": [
+    -0.997049,
+    -0.07677,
+    -0.000473
+   ]
   }
  ],
  "shares": null,
  "segments": null,
- "seconds": 2.1,
+ "seconds": 5.0,
  "case": "../casestudies/knuckle/Case1"
 }

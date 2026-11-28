@@ -18,11 +18,12 @@ Every test is computed and reported with its threshold; the type follows from al
   (box volume / MAX_VOX)^(1/3)).
   Global tests, per frame axis a:
     axisym  IoU of the TO with its revolved image about a (occupancy of each (r, z) ring >= 1/2), axis through
-            the domain's or the TO's centroid; >= AXISYM -> 5
+            the domain's or the TO's centroid; >= AXISYM and >= the next frame axis + AXI_CONTRAST -> 5
     slab    sqrt(TO area projected along a) / domain depth along a: the part is a sheet across a when
             >= SLAB (a compact mass is a height field along any axis, but not a sheet)
     columns analyze.constraint_tests: full, one interval, centred/anchored, step levels, two layers
-            extrude: full >= 0.8, one >= 0.9, sections IoU >= 0.9 (or through >= 0.95) -> 1
+            extrude: core full >= 0.95 (columns inside the eroded outline >= 0.8 full), all columns >= 0.8
+            full >= 0.7 (thin ribs vanish from the core), one >= 0.9                      -> 1
             sheet and one >= 0.95 and centred or anchored >= 0.9                       -> 2 (step levels >= 0.9) or 3
             sheet and two layers >= 0.6 (axis: the largest area of two-layer columns)  -> 4
     through IoU of the TO with the domain cut by the TO's outline along a; >= THROUGH -> 1 (after 2/3, 4)
@@ -37,13 +38,15 @@ Every test is computed and reported with its threshold; the type follows from al
   axis with its pitch and number of copies. Whole-part patterns only (a row of holes in one flange is not found).
   Otherwise, segments of the medial axis (local_shape below; analyze.segments, describe): rod (s2 / s1 < ROD_T),
   else plate (s3 / s2 < PLATE_T), else blob, from the principal axes of the TO near a medial point; blob points
-  segments that are elongated as a whole (s2 / s1 < ROD_T over the segment) are thick members: plate when their
-  section is flattened (s3 / s2 < BAR_T, w / t >= 1.5), else rod; a rod is
-  curved when the sagitta of a quadratic fit of its medial points (over its length) is >= CURVE x its radius;
+  segments that are elongated as a whole (s2 / s1 < THICK_ELONG over the segment) are thick members: plate when their
+  section is flattened (s3 / s2 < BAR_T, w / t >= 1.5, for a long segment; < STUB_BAR_T for a stubby one),
+  else a rod when length >= ROD_LT x width; a rod is curved when the sagitta of a quadratic
+  fit of its medial points over its length >= CURVE (noise and the iso level change a rod's radius, not its bend);
   a plate is a shell when not flat (analyze.FLAT). Joints (nodes, junctions, a mass smaller than the members it
-  touches) and fragments under FOLD count with their largest member neighbour; retained regions are left out.
-  Shares of rod 7, curved rod 8, plate 6, shell 9, mass 10: the largest kind's type when every other share is
-  < HYBRID_SHARE, else 11.
+  touches) are left out of the shares (the TO filter grows them); fragments under FOLD count with their largest
+  member neighbour; retained regions are left out.
+  Shares of rod 7, curved rod 8, plate 6, shell 9, mass 10: the largest kind's type, unless another kind has a
+  share >= HYBRID_SHARE, or >= HYBRID_MIN in two or more proper rods (length >= ROD_LT x thickness): 11.
 
 Usage (from to/):  python classify.py CASE [CASE ...]      python classify.py --all DIR
 Writes CASE/results/classification.json.
@@ -62,14 +65,20 @@ KIND_TYPE = {'plate': 6, 'rod': 7, 'curved rod': 8, 'shell': 9, 'mass': 10}
 RES = 200
 MAX_VOX = 3e6
 AXISYM = 0.85
+AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
+                        # every axis: 0.72-0.90 on all three)
 SLAB = 2.0
-EXTRUDE = (0.8, 0.9, 0.9)       # full, one, section IoU
-EXTRUDE_CUT = 0.95              # ... or this through-cut IoU instead of the sections (an oblique domain)
+EXTRUDE = (0.95, 0.9, 0.7)  # core full, one interval, full80 (all columns): extrude (or the domain minus a cut)
+EDGE = 3                # voxels eroded from the TO's outline for core full (the filter rounds the edges)
+CORE_FILL = 0.8         # a column is full when the TO fills this share of the domain's column
 HEIGHT = (0.95, 0.9)            # one, centred or anchored
-STEPPED = 0.9
+STEPPED = 0.9           # stepped (2): this share of the columns within 1 voxel of 3 depth levels; under TO
+                        # filtering 2 and 3 overlap (a ramp at each step), so 2 is reported, not relied on
 TWO = 0.6
-CURVE = 0.5
-HYBRID_SHARE = 0.15
+CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
+HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
+HYBRID_MIN = 0.05       # ... or this share in two or more proper rods (thin rods: 0.08 of a plate + rods part)
+ROD_LT = 5.0            # a proper rod: length >= this x thickness
 FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
 SAMPLES = 3000
 ROD_T = 0.45            # s2 / s1 below this: rod
@@ -78,8 +87,13 @@ PATTERN = 0.9           # a pattern's copies map this share of the TO onto the T
 LIN_PATTERN = 0.85      # the same for linear patterns (a rib a few voxels wide, on a grid not aligned with it)
 PAT_DIP = 0.2           # ... and some shorter shift maps at most PATTERN - PAT_DIP (not a prism)
 MAX_N = 24
+DIR_FACE = 3.0          # TO faces within this many voxels of the domain's boundary are left out of the directions
+PREF_EPS = 0.01         # a frame axis is preferred to a TO direction scoring at most this much better
 DIR_DEG = 3.0           # a TO direction within this of a frame axis is that axis
-BAR_T = 1 / 1.5         # an elongated mass segment is a plate when s3 / s2 < BAR_T (a bar w x t, w / t >= 1.5)
+THICK_ELONG = 0.45      # a mass segment this elongated (s2 / s1) is a thick member, a plate when its section is
+LONG_ELONG = 0.3        # flattened: s3 / s2 < BAR_T (w / t >= 1.5) when long (s2 / s1 < LONG_ELONG: flanges
+BAR_T = 1 / 1.5         # 0.10-0.16, sections 0.46-0.60 with noise), < STUB_BAR_T when stubby (cantilever Case 9:
+STUB_BAR_T = 0.55       # 0.40, 0.40; the neck between two lobes of a mass: 0.37, 0.62); fitted on these five shapes
 THROUGH = 0.8           # through cut: IoU of the TO with the domain cut by the TO's outline along an axis
 
 
@@ -194,7 +208,7 @@ def patterns(V, D, h, axes=(0, 1, 2)):
             a1 = np.take(Bp, range(s_, n), ax)
             d1 = np.take(D, range(s_, n), ax)
             den = (a0 & d1).sum()
-            sc.append(float((a0 & a1).sum() / den) if den else 0.0)
+            sc.append(float((a0 & a1 & d1).sum() / den) if den else 0.0)
         for p in range(2, len(sc) // 2):
             if sc[p] >= LIN_PATTERN and min(sc[1:p]) <= LIN_PATTERN - PAT_DIP and sc[p] >= sc[p + 1] and sc[p] >= sc[p - 1]:
                 k, at = 1, p
@@ -240,34 +254,38 @@ def slab(V, D, ax, h):
 
 def decide_global(G):
     """Type from the global tests, with the test that decided and its margins; None when none applies. Where the
-    frame axes and TO directions both qualify for a type, the frame axes are used."""
-    def pref(gs):
+    frame axes and TO directions both qualify for a type, the frame axes are used unless a TO direction scores
+    more than PREF_EPS better."""
+    def pref(gs, key=None):                  # frame axes, unless a TO direction scores clearly better
         f = [g for g in gs if g['axis'] in 'xyz']
-        return f or gs
-    a5 = [g for g in G if g['axisym'] >= AXISYM]
+        if not f or key is None:
+            return f or gs
+        best = max(key(g) for g in gs)
+        return [g for g in f if key(g) >= best - PREF_EPS] or gs
+    fr = sorted((g['axisym'] for g in G if g['axis'] in 'xyz'), reverse=True)
+    a5 = [g for g in G if g['axisym'] >= AXISYM and g['axisym'] - (fr[1] if g['axisym'] >= fr[0] else fr[0])
+          >= AXI_CONTRAST]
     if a5:
-        a5 = max(pref(a5), key=lambda g: g['axisym'])
+        a5 = max(pref(a5, lambda g: g['axisym']), key=lambda g: g['axisym'])
         return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
-    ex = [g for g in G if g['full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and
-          (g['section_iou'] >= EXTRUDE[2] or g['through'] >= EXTRUDE_CUT)]  # (sections of an oblique domain differ)
+    ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
     if ex:
-        g = max(pref(ex), key=lambda g: g['full'])
-        return 1, 'extrude along %s (full %.3f, one %.3f, sections %.3f)' % (g['axis'], g['full'], g['one'],
-                                                                              g['section_iou']), g
+        g = max(pref(ex, lambda g: g['core_full']), key=lambda g: g['core_full'])
+        return 1, 'extrude along %s (core full %.3f, one %.3f)' % (g['axis'], g['core_full'], g['one']), g
     hf = [g for g in G if g['slab'] >= SLAB and g['one'] >= HEIGHT[0] and max(g['centred'], g['anchored']) >= HEIGHT[1]]
     if hf:
-        g = max(pref(hf), key=lambda g: g['one'])
+        g = max(pref(hf, lambda g: g['one']), key=lambda g: g['one'])
         t = 2 if g['step_levels'] >= STEPPED else 3
         return t, '%s along %s (slab %.2f, one %.3f, %s %.3f, step levels %.3f)' % (
             TYPES[t], g['axis'], g['slab'], g['one'], 'centred' if g['centred'] >= g['anchored'] else 'anchored',
             max(g['centred'], g['anchored']), g['step_levels']), g
     sw = [g for g in G if g['slab'] >= SLAB and g['two_layers'] >= TWO]
     if sw:                                   # the axis whose two layers cover the largest area (the face sheets)
-        g = max(pref(sw), key=lambda g: g['two_layers'] * g['area'])
+        g = max(pref(sw, lambda g: g['two_layers']), key=lambda g: g['two_layers'] * g['area'])
         return 4, 'sandwich across %s (two layers %.3f of the columns)' % (g['axis'], g['two_layers']), g
     th = [g for g in G if g['through'] >= THROUGH]
     if th:
-        g = max(pref(th), key=lambda g: g['through'])
+        g = max(pref(th, lambda g: g['through']), key=lambda g: g['through'])
         return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH), g
     return None, None, None
 
@@ -317,7 +335,7 @@ def _local_shape(V, K, rng):
             kind.append('blob'); vec.append(np.zeros(3))
     kind = np.array(kind)
     vec = np.array(vec)
-    nb = cKDTree(R).query(R, min(analyze.SMOOTH_K, len(R)))[1]
+    nb = np.asarray(cKDTree(R).query(R, min(analyze.SMOOTH_K, len(R)))[1]).reshape(len(R), -1)  # (one point: 1-D)
     codes = np.searchsorted(['blob', 'plate', 'rod'], kind)
     votes = np.stack([(codes[nb] == c).sum(1) for c in range(3)], 1)
     kind = np.array(['blob', 'plate', 'rod'])[np.argmax(votes, 1)]
@@ -346,8 +364,10 @@ def segments3d(V, D, lo, h, diag, seed=0):
         sd = np.sqrt(np.maximum(e[::-1], 1e-12))
         s['elongation'] = round(float(sd[1] / sd[0]), 3)
         s['section'] = round(float(sd[2] / sd[1]), 3)
-        if sd[1] / sd[0] < ROD_T:
-            s['kind'] = 'plate' if sd[2] / sd[1] < BAR_T else 'rod'
+        el, sc = sd[1] / sd[0], sd[2] / sd[1]
+        flat = sc < (BAR_T if el < LONG_ELONG else STUB_BAR_T)     # long: w / t >= 1.5; stubby: clearly flat
+        if el < THICK_ELONG and (flat or el < 1 / ROD_LT):
+            s['kind'] = 'plate' if flat else 'rod'                  # (a thick rod: length >= ROD_LT x width)
             s['thick_member'] = True
             if s['kind'] == 'rod':
                 s['length'] = round(float(np.sqrt(12) * sd[0] * h), 4)
@@ -357,6 +377,8 @@ def segments3d(V, D, lo, h, diag, seed=0):
         if s['kind'] not in ('rod', 'curved rod') or s.get('thick_member'):
             continue
         P, r = rp[rl == s['id']], rr[rl == s['id']]
+        if len(P) < 8:
+            continue
         c = P.mean(0)
         a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
         t = (P - c) @ a
@@ -367,14 +389,14 @@ def segments3d(V, D, lo, h, diag, seed=0):
         b2 = np.linalg.lstsq(T, d, rcond=None)[0][2]
         sag = float(np.linalg.norm(b2) * (np.ptp(t) / 2) ** 2)
         s['sagitta'] = round(sag, 4)
-        s['curvature'] = round(sag / max(float(np.median(r)), h), 3)
+        s['curvature'] = round(sag / max(float(np.ptp(t)), h), 4)        # sagitta / length (thickness-free)
         s['kind'] = 'curved rod' if s['curvature'] >= CURVE else 'rod'
     return segs
 
 
 def decide_3d(segs):
-    """Shares of the member kinds. Joints (node, junction, and a mass smaller than the members it touches) and
-    fragments under FOLD of the part count with their largest member neighbour."""
+    """Shares of the member kinds. Joints (node, junction, and a mass smaller than the members it touches) are
+    left out; fragments under FOLD of the part count with their largest member neighbour."""
     by = {s['id']: s for s in segs}
     member = ('rod', 'curved rod', 'plate', 'shell')
     eff = {}
@@ -384,7 +406,9 @@ def decide_3d(segs):
             continue
         nb = [by[i] for i in s['neighbours'] if i in by and by[i]['kind'] in member]
         joint = k in ('node', 'junction') or (k == 'mass' and nb and s['share'] <= sum(n['share'] for n in nb))
-        if (joint or s['share'] < FOLD) and nb:
+        if joint and nb:
+            continue                             # joints: in no share
+        if s['share'] < FOLD and nb:
             k = max(nb, key=lambda n: n['share'])['kind']
         elif k in ('node', 'junction'):
             k = s['joins']
@@ -398,7 +422,12 @@ def decide_3d(segs):
     share = {k: round(v / tot, 3) for k, v in share.items()}
     top = max(share, key=share.get)
     txt = ', '.join('%s %.0f %%' % (k, 100 * v) for k, v in sorted(share.items(), key=lambda x: -x[1]))
-    if all(v < HYBRID_SHARE for k, v in share.items() if k != top):
+    def members(k):                          # proper rods of kind k: length >= ROD_LT x thickness
+        return sum(1 for i, kk in eff.items() if kk == k and by[i].get('length')
+                   and by[i]['length'] >= ROD_LT * max(by[i].get('thickness', 0) or 0, 1e-9))
+    second = [k for k, v in share.items() if k != top and
+              (v >= HYBRID_SHARE or (v >= HYBRID_MIN and members(k) >= 2))]
+    if not second:
         return KIND_TYPE[top], txt, share
     return 11, txt, share
 
@@ -413,12 +442,23 @@ def to_directions(to, D, lo, h):
     c = to.mean(1)
     k = np.clip(np.floor((c - lo) / h).astype(int), 0, np.array(D.shape) - 1)
     dd = ndi.distance_transform_edt(np.pad(D, 1))[1:-1, 1:-1, 1:-1]
-    keep = (a > 0) & (dd[tuple(k.T)] > 1.5)
+    keep = (a > 0) & (dd[tuple(k.T)] > DIR_FACE)
     if keep.sum() < 10:
         return []
     u = n[keep] / a[keep, None]
-    M = np.einsum('ij,ik->jk', u, u * a[keep, None])
+    w = a[keep]
+    M = np.einsum('ij,ik->jk', u, u * w[:, None])
     E = np.linalg.eigh(M)[1]
+    for _ in range(3):                       # the extrusion axis again from the faces nearly normal to it (a
+        d = E[:, 0]                          # TO's faces near the domain's faces, with noise, tilt it)
+        m = np.abs(u @ d) < 0.5
+        if m.sum() < 10:
+            break
+        d2 = np.linalg.eigh(np.einsum('ij,ik->jk', u[m], u[m] * w[m, None]))[1][:, 0]
+        if abs(d2 @ d) > 0.9999:
+            break
+        E[:, 0] = d2
+    E[:, 1] = np.cross(E[:, 2], E[:, 0]); E[:, 1] /= np.linalg.norm(E[:, 1])
     cs = math.cos(math.radians(DIR_DEG))
     return [E[:, i] for i in range(3) if np.abs(E[:, i]).max() < cs]
 
@@ -432,11 +472,27 @@ def axis_frame(d):
     return np.stack([x, np.cross(d, x), d], 1)
 
 
+def core_full(V, D, ax):
+    """Share of the TO's columns along ax, inside its outline eroded by EDGE voxels (the filter rounds the edges),
+    that the TO fills to >= CORE_FILL of the domain's column. An extrusion (or the domain minus a through cut):
+    about 1 with TO noise; a height field thinner than the domain in places: less."""
+    W, Wd = np.moveaxis(V, ax, -1), np.moveaxis(D, ax, -1)
+    P = W.any(-1)
+    r = (W & Wd).sum(-1) / np.maximum(Wd.sum(-1), 1)
+    I = ndi.binary_erosion(P, iterations=EDGE)
+    if I.sum() < 0.05 * P.sum():
+        I = P
+    allf = float((r[P] >= CORE_FILL).mean()) if P.any() else 0.0
+    return (float((r[I] >= CORE_FILL).mean()) if I.any() else 0.0), allf
+
+
 def global_tests(V, D, h, axes=(0, 1, 2)):
     G = analyze.constraint_tests(V, D)
     out = []
     for ax in axes:
         g = G[ax]
+        cf, af = core_full(V, D, ax)
+        g['core_full'], g['full80'] = round(cf, 3), round(af, 3)
         g['axisym'] = round(axisym(V, D, ax), 3)
         g['slab'] = round(slab(V, D, ax, h), 3)
         g['area'] = round(area(V, ax, h), 6)

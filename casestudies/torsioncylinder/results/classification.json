@@ -1,7 +1,7 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "shell 66 %, rod 25 %, curved rod 5 %, plate 3 %",
+ "reason": "shell 74 %, curved rod 18 %, rod 9 %",
  "direction": null,
  "frame": {
   "R": [
@@ -71,6 +71,8 @@
    "centred": 0.19,
    "anchored": 0.4,
    "step_levels": 0.758,
+   "core_full": 0.028,
+   "full80": 0.064,
    "axisym": 0.018,
    "slab": 1.72,
    "area": 0.006547,
@@ -91,6 +93,8 @@
    "centred": 0.195,
    "anchored": 0.391,
    "step_levels": 0.742,
+   "core_full": 0.028,
+   "full80": 0.065,
    "axisym": 0.017,
    "slab": 1.712,
    "area": 0.006484,
@@ -111,6 +115,8 @@
    "centred": 0.0,
    "anchored": 0.552,
    "step_levels": 0.713,
+   "core_full": 0.0,
+   "full80": 0.0,
    "axisym": 0.113,
    "slab": 0.669,
    "area": 0.00443,
@@ -123,50 +129,75 @@
   },
   {
    "axis": "t1",
-   "full": 0.022,
-   "one": 0.6,
-   "two": 0.396,
-   "two_layers": 0.085,
-   "section_iou": 0.0,
-   "centred": 0.104,
-   "anchored": 0.406,
-   "step_levels": 0.747,
-   "axisym": 0.004,
-   "slab": 1.895,
-   "area": 0.007496,
-   "through": 0.198,
+   "full": 0.001,
+   "one": 0.555,
+   "two": 0.372,
+   "two_layers": 0.054,
+   "section_iou": 0.048,
+   "centred": 0.018,
+   "anchored": 0.409,
+   "step_levels": 0.692,
+   "core_full": 0.0,
+   "full80": 0.001,
+   "axisym": 0.009,
+   "slab": 0.783,
+   "area": 0.005013,
+   "through": 0.18,
    "direction": [
-    0.572315,
-    0.819003,
-    0.041104
+    0.026213,
+    0.163268,
+    -0.986233
    ]
   },
   {
    "axis": "t2",
-   "full": 0.028,
-   "one": 0.568,
-   "two": 0.427,
-   "two_layers": 0.086,
+   "full": 0.004,
+   "one": 0.727,
+   "two": 0.267,
+   "two_layers": 0.031,
    "section_iou": 0.0,
-   "centred": 0.119,
-   "anchored": 0.398,
-   "step_levels": 0.726,
-   "axisym": 0.007,
-   "slab": 1.855,
-   "area": 0.007323,
-   "through": 0.203,
+   "centred": 0.08,
+   "anchored": 0.449,
+   "step_levels": 0.731,
+   "core_full": 0.002,
+   "full80": 0.008,
+   "axisym": 0.001,
+   "slab": 1.967,
+   "area": 0.008241,
+   "through": 0.18,
    "direction": [
-    -0.82001,
-    0.571966,
-    0.020965
+    -0.223507,
+    -0.96064,
+    -0.164972
+   ]
+  },
+  {
+   "axis": "t3",
+   "full": 0.03,
+   "one": 0.744,
+   "two": 0.251,
+   "two_layers": 0.039,
+   "section_iou": 0.001,
+   "centred": 0.107,
+   "anchored": 0.435,
+   "step_levels": 0.751,
+   "core_full": 0.011,
+   "full80": 0.037,
+   "axisym": 0.01,
+   "slab": 1.944,
+   "area": 0.008364,
+   "through": 0.173,
+   "direction": [
+    -0.974164,
+    0.225787,
+    0.005043
    ]
   }
  ],
  "shares": {
-  "shell": 0.665,
-  "plate": 0.033,
-  "rod": 0.248,
-  "curved rod": 0.054
+  "shell": 0.737,
+  "rod": 0.086,
+  "curved rod": 0.177
  },
  "segments": [
   {
@@ -186,10 +217,10 @@
    ],
    "length": 0.0158,
    "straightness": 0.07,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.06,
    "sagitta": 0.0009,
-   "curvature": 0.231
+   "curvature": 0.0543
   },
   {
    "id": 3,
@@ -208,10 +239,10 @@
    ],
    "length": 0.0129,
    "straightness": 0.123,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.13,
    "sagitta": 0.0012,
-   "curvature": 0.278
+   "curvature": 0.089
   },
   {
    "id": 4,
@@ -233,7 +264,7 @@
    "kind": "rod",
    "taper": 1.07,
    "sagitta": 0.0006,
-   "curvature": 0.152
+   "curvature": 0.0358
   },
   {
    "id": 5,
@@ -255,7 +286,7 @@
    "kind": "rod",
    "taper": 1.56,
    "sagitta": 0.0003,
-   "curvature": 0.18
+   "curvature": 0.0133
   },
   {
    "id": 6,
@@ -277,7 +308,7 @@
    "kind": "rod",
    "taper": 1.16,
    "sagitta": 0.0002,
-   "curvature": 0.078
+   "curvature": 0.0085
   },
   {
    "id": 7,
@@ -300,7 +331,7 @@
    "kind": "rod",
    "taper": 1.03,
    "sagitta": 0.0005,
-   "curvature": 0.122
+   "curvature": 0.0308
   },
   {
    "id": 8,
@@ -322,7 +353,7 @@
    "kind": "rod",
    "taper": 1.06,
    "sagitta": 0.0003,
-   "curvature": 0.092
+   "curvature": 0.0158
   },
   {
    "id": 9,
@@ -340,10 +371,10 @@
    ],
    "length": 0.0123,
    "straightness": 0.157,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 3.05,
    "sagitta": 0.0011,
-   "curvature": 0.254
+   "curvature": 0.0858
   },
   {
    "id": 10,
@@ -365,7 +396,7 @@
    "kind": "rod",
    "taper": 1.07,
    "sagitta": 0.0007,
-   "curvature": 0.265
+   "curvature": 0.0348
   },
   {
    "id": 11,
@@ -387,7 +418,7 @@
    "kind": "rod",
    "taper": 1.02,
    "sagitta": 0.0005,
-   "curvature": 0.194
+   "curvature": 0.025
   },
   {
    "id": 12,
@@ -406,10 +437,10 @@
    ],
    "length": 0.0332,
    "straightness": 0.041,
-   "kind": "curved rod",
+   "kind": "rod",
    "taper": 2.45,
    "sagitta": 0.0011,
-   "curvature": 1.219
+   "curvature": 0.0332
   },
   {
    "id": 13,
@@ -431,7 +462,7 @@
    "kind": "rod",
    "taper": 1.0,
    "sagitta": 0.0005,
-   "curvature": 0.205
+   "curvature": 0.0309
   },
   {
    "id": 14,
@@ -454,7 +485,7 @@
    "kind": "rod",
    "taper": 1.0,
    "sagitta": 0.0009,
-   "curvature": 0.35
+   "curvature": 0.039
   },
   {
    "id": 15,
@@ -476,7 +507,7 @@
    "kind": "curved rod",
    "taper": 1.03,
    "sagitta": 0.0021,
-   "curvature": 0.512
+   "curvature": 0.1589
   },
   {
    "id": 16,
@@ -495,10 +526,10 @@
    ],
    "length": 0.0116,
    "straightness": 0.13,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.12,
    "sagitta": 0.0006,
-   "curvature": 0.149
+   "curvature": 0.0543
   },
   {
    "id": 17,
@@ -520,7 +551,7 @@
    "kind": "rod",
    "taper": 1.03,
    "sagitta": 0.0009,
-   "curvature": 0.34
+   "curvature": 0.0344
   },
   {
    "id": 18,
@@ -542,7 +573,7 @@
    "kind": "curved rod",
    "taper": 1.19,
    "sagitta": 0.002,
-   "curvature": 0.969
+   "curvature": 0.0748
   },
   {
    "id": 19,
@@ -564,7 +595,7 @@
    "kind": "rod",
    "taper": 1.19,
    "sagitta": 0.0007,
-   "curvature": 0.171
+   "curvature": 0.0395
   },
   {
    "id": 20,
@@ -586,7 +617,7 @@
    "kind": "rod",
    "taper": 1.07,
    "sagitta": 0.0001,
-   "curvature": 0.032
+   "curvature": 0.0043
   },
   {
    "id": 21,
@@ -605,10 +636,10 @@
    ],
    "length": 0.0173,
    "straightness": 0.068,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.52,
    "sagitta": 0.0011,
-   "curvature": 0.448
+   "curvature": 0.0664
   },
   {
    "id": 22,
@@ -630,7 +661,7 @@
    "kind": "rod",
    "taper": 1.1,
    "sagitta": 0.0002,
-   "curvature": 0.08
+   "curvature": 0.0097
   },
   {
    "id": 23,
@@ -649,10 +680,10 @@
    ],
    "length": 0.0116,
    "straightness": 0.085,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.06,
    "sagitta": 0.0006,
-   "curvature": 0.162
+   "curvature": 0.0524
   },
   {
    "id": 24,
@@ -671,10 +702,10 @@
    ],
    "length": 0.0157,
    "straightness": 0.077,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.66,
    "sagitta": 0.0015,
-   "curvature": 0.414
+   "curvature": 0.0987
   },
   {
    "id": 25,
@@ -696,7 +727,7 @@
    "kind": "rod",
    "taper": 1.11,
    "sagitta": 0.0001,
-   "curvature": 0.057
+   "curvature": 0.0077
   },
   {
    "id": 26,
@@ -715,10 +746,10 @@
    ],
    "length": 0.0156,
    "straightness": 0.071,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.13,
    "sagitta": 0.0006,
-   "curvature": 0.171
+   "curvature": 0.0408
   },
   {
    "id": 27,
@@ -737,10 +768,10 @@
    ],
    "length": 0.014,
    "straightness": 0.086,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.32,
    "sagitta": 0.0008,
-   "curvature": 0.216
+   "curvature": 0.0573
   },
   {
    "id": 28,
@@ -759,10 +790,10 @@
    ],
    "length": 0.0126,
    "straightness": 0.075,
-   "kind": "rod",
+   "kind": "curved rod",
    "taper": 1.28,
    "sagitta": 0.0006,
-   "curvature": 0.173
+   "curvature": 0.0513
   },
   {
    "id": 29,
@@ -784,7 +815,7 @@
    "kind": "rod",
    "taper": 1.07,
    "sagitta": 0.0003,
-   "curvature": 0.094
+   "curvature": 0.0302
   },
   {
    "id": 30,
@@ -806,7 +837,7 @@
    "kind": "curved rod",
    "taper": 1.01,
    "sagitta": 0.004,
-   "curvature": 1.11
+   "curvature": 0.4925
   },
   {
    "id": 31,
@@ -828,7 +859,7 @@
    "kind": "curved rod",
    "taper": 1.75,
    "sagitta": 0.002,
-   "curvature": 0.592
+   "curvature": 0.2049
   },
   {
    "id": 32,
@@ -1128,12 +1159,9 @@
     38
    ],
    "thickness": 0.0063,
-   "kind": "rod",
+   "kind": "mass",
    "elongation": 0.444,
-   "section": 0.878,
-   "thick_member": true,
-   "length": 0.0141,
-   "straightness": 0.0
+   "section": 0.878
   },
   {
    "id": 48,
@@ -1158,13 +1186,10 @@
     3,
     36
    ],
-   "thickness": 0.0071,
-   "kind": "rod",
+   "thickness": 0.0068,
+   "kind": "mass",
    "elongation": 0.404,
-   "section": 0.915,
-   "thick_member": true,
-   "length": 0.0175,
-   "straightness": 0.0
+   "section": 0.915
   },
   {
    "id": 50,
@@ -1203,13 +1228,10 @@
     16,
     38
    ],
-   "thickness": 0.0134,
-   "kind": "rod",
+   "thickness": 0.0063,
+   "kind": "mass",
    "elongation": 0.325,
-   "section": 0.75,
-   "thick_member": true,
-   "length": 0.0413,
-   "straightness": 0.0
+   "section": 0.75
   },
   {
    "id": 53,
@@ -1386,10 +1408,9 @@
     37
    ],
    "thickness": 0.006,
-   "kind": "plate",
+   "kind": "mass",
    "elongation": 0.413,
-   "section": 0.645,
-   "thick_member": true
+   "section": 0.645
   },
   {
    "id": 66,
@@ -1434,6 +1455,6 @@
    "section": 0.714
   }
  ],
- "seconds": 11.1,
+ "seconds": 12.3,
  "case": "../casestudies/torsioncylinder"
 }
