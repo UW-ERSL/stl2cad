@@ -1,0 +1,13 @@
+{
+ "regions": [
+  "two face sheets 3 mm",
+  "webs 3 mm"
+ ],
+ "faces": 3.0,
+ "webs": 3.0,
+ "type": 4,
+ "type_name": "sandwich",
+ "volume": 39469.4870393784,
+ "domain_volume": 96000.0,
+ "solids": 1
+}

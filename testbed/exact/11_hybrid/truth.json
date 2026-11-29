@@ -1,0 +1,12 @@
+{
+ "regions": [
+  "base plate 6 mm",
+  "4 rods r 4",
+  "node"
+ ],
+ "type": 11,
+ "type_name": "hybrid",
+ "volume": 80563.87326173138,
+ "domain_volume": 999999.9999999999,
+ "solids": 1
+}

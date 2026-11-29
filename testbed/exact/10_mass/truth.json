@@ -1,0 +1,10 @@
+{
+ "regions": [
+  "three overlapping lobes, radii 22, 18, 16"
+ ],
+ "type": 10,
+ "type_name": "solid mass",
+ "volume": 66973.67121765277,
+ "domain_volume": 399999.9999999999,
+ "solids": 1
+}

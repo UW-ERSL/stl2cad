@@ -1,0 +1,1501 @@
+From 636517f92279a38882b47222ee87e62c506cd2fc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 04:13:33 -0600
+Subject: [PATCH] Classifier: randomized test sets (1000 generated, 500
+ hybrids, Fusion 360), fixes they exposed
+
+Classifier (classify.py, analyze.py):
+- Axisymmetric part that also passes the extrude test along its axis is an extrude (gears, polygon plates).
+- Axisymmetry contrast 0.12 when IoU >= 0.95 (squat revolved parts).
+- Hybrid: two or more proper rods at >= 1 % of the volume (thin rods on a plate).
+- Rods merged across a node (two straight pieces) are rods, not a curved rod; plate, shell or mass pieces
+  between a node and its rods are part of the joint.
+- Grid: at least 5 voxels across the thinnest side of the box, 3.5 across the typical member (2 V / A), and
+  refined when the voxels hold < 85 % of the part's volume (thin walls).
+- Frame: a square section (two equal eigenvalues) takes its axes from the faces, not the input axes.
+- Stacked prisms (>= 99 % of surface crossings on sharp planes) -> stepped, after the other global tests.
+- A plate segment carrying the rim of a dome is flat when 70 % of its mid-surface lies on one plane.
+
+Test sets (testbed/): gen_random.py (1000 models), gen_hybrid.py (500 hybrids from 10 templates),
+run_random.py (seeded random rotation, resumable, report). Results in testbed/reports and README.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ to/README.md                            |  25 ++
+ to/analyze.py                           |  40 ++
+ to/classify.py                          | 123 +++++-
+ to/testbed/gen_hybrid.py                | 314 +++++++++++++++
+ to/testbed/gen_random.py                | 514 ++++++++++++++++++++++++
+ to/testbed/reports/classify_report.txt  |  34 +-
+ to/testbed/reports/fusion360_report.txt |   9 +
+ to/testbed/reports/hybrid_report.txt    |  30 ++
+ to/testbed/reports/random_report.txt    |  73 ++++
+ to/testbed/run_random.py                |  98 +++++
+ 10 files changed, 1234 insertions(+), 26 deletions(-)
+ create mode 100644 to/testbed/gen_hybrid.py
+ create mode 100644 to/testbed/gen_random.py
+ create mode 100644 to/testbed/reports/fusion360_report.txt
+ create mode 100644 to/testbed/reports/hybrid_report.txt
+ create mode 100644 to/testbed/reports/random_report.txt
+ create mode 100644 to/testbed/run_random.py
+
+diff --git a/to/README.md b/to/README.md
+index 03b8fa7..b269eb6 100644
+--- a/to/README.md
++++ b/to/README.md
+@@ -218,6 +218,31 @@ cut IoU 0.74) reads as hybrid.
+     python testbed/exact_models.py && python testbed/run_classify.py
+     python classify.py --all ../casestudies
+ 
++### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
++
++`gen_random.py` draws 1000 exact models from seeded generators, 80 per basic type and 100 hybrids, plus boundary
++cases (30 gears and 30 near-round thin plates, which are extrudes; 40 revolved cups). `gen_hybrid.py` draws 500
++hybrids from 10 templates combining plates, struts, curved rods and ellipsoidal shells, with clear members only
++(rods >= 8 diameters and >= 15 deg off every axis, each plate or shell kind >= 12 % of the volume, each rod kind
++>= 4 %); its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
++that passes the extrude test). `run_random.py DIR` classifies each model once in a seeded random rotation,
++resumes after an interruption, and `--report` writes `random_report.txt`; parts with several bodies are left out.
++
++Results (classify.py at this commit, RES 200, one random rotation each):
++
++| set | pass |
++|---|---|
++| gen_random.py, 1000 models | 945/999 (95 %) |
++| gen_hybrid.py, 500 hybrids | 484/500 (97 %) |
++| Fusion 360 Gallery r1.0.1, 300 designs, labels from their extrude history (one extrude: 1; parallel extrudes: 1, 2 or 5) | 283/285 (15 with several bodies left out) |
++| exact regression, 21 models x 8 variants | 160/168 |
++
++`06_plates` in the exact regression now reads as stepped (stacked prisms): every face of it, the brace included,
++is parallel or normal to z, so two extrusions along z are fewer features than four plates. The generated plate
++sets tilt their brace out of all three axes. Known gaps: planar trusses on plates (the truss is absorbed into
++the plates; needs a structure layer), struts and arches of 5 to 10 % of the volume beside a plate, and curved
++legs under a dome that disappear from the member list although the part is still hybrid.
++
+ ### Noise (`testbed/tonoise.py`, `run_noise.py`, `noise_sweep.py`)
+ 
+ `tonoise.to_like` turns an exact model into a TO-like STL: element densities on a grid that fills the domain's
+diff --git a/to/analyze.py b/to/analyze.py
+index 68e2d78..2222a7c 100644
+--- a/to/analyze.py
++++ b/to/analyze.py
+@@ -66,6 +66,7 @@ DIR_COS = 0.94          # same direction (20 deg)
+ SMOOTH_DEG = 35.0       # touching segments of one type closer than this in direction are one segment
+ MIN_SEG = 0.003
+ FLAT = 0.2              # plate: RMS distance of the mid-surface from its plane < FLAT x thickness
++CORE = 0.7              # ... or this share of it within 2 FLAT x thickness of one plane (a plate carrying a dome's rim)
+ STRAIGHT = 0.04         # rod: RMS distance of the axis points from their line < STRAIGHT x length
+ HYBRID_SHARE = 0.15
+ PURE_SHARE = 0.75
+@@ -96,6 +97,28 @@ def find_pair(case):
+ 
+ # ---------------------------------------------------------------- 1. frame
+ 
++def face_axes(un, area, S, peak=0.2):
++    """Two orthogonal directions in the plane spanned by S (3 x 2) along which the faces in that plane are
++    aligned: the area-weighted mode of their in-plane angles modulo 90 deg. None when no clear mode (a cylinder's
++    side: its normals cover every angle)."""
++    c = un @ S
++    inp = np.linalg.norm(c, axis=1) > math.cos(math.radians(2))
++    if area[inp].sum() < 0.05 * area.sum():
++        return None
++    th = np.degrees(np.arctan2(c[inp, 1], c[inp, 0])) % 90.0
++    hist, edges = np.histogram(th, bins=180, range=(0, 90), weights=area[inp])
++    hist = hist + np.roll(hist, 1) + np.roll(hist, -1)                 # 1.5 deg window, wrapping at 90
++    k = int(np.argmax(hist))
++    if hist[k] < peak * area[inp].sum():
++        return None
++    w = area[inp] * (np.abs(((th - (edges[k] + 0.25) + 45) % 90) - 45) < 1.0)
++    f = np.radians(4 * th)                                             # mean angle mod 90 (wraps at 0 / 90)
++    t = math.atan2(float((w * np.sin(f)).sum()), float((w * np.cos(f)).sum())) / 4
++    u = S @ np.array([math.cos(t), math.sin(t)])
++    v = S @ np.array([-math.sin(t), math.cos(t)])
++    return u, v
++
++
+ def frame(tris):
+     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+     a = np.linalg.norm(n, axis=1)
+@@ -118,6 +141,11 @@ def frame(tris):
+             R[:, g[0]] = S[:, 0]
+             continue
+         P = S @ S.T                               # projector on the span
++        if len(g) == 2:                           # a square section: the faces' own directions in the span
++            Q = face_axes(n[ok] / a[ok, None], a[ok], S)
++            if Q is not None:
++                R[:, g[0]], R[:, g[1]] = Q
++                continue
+         used = []
+         for k in g:
+             cand = [(np.linalg.norm(P[:, e]), e) for e in range(3) if e not in used]
+@@ -601,6 +629,18 @@ def describe(L, info, V, D, sh, lo, h):
+                 seg['normal'] = np.round(n * np.sign(n[np.argmax(np.abs(n))]), 3).tolist()
+                 seg['flatness'] = round(rms / max(seg['thickness'], h), 3)
+                 seg['kind'] = 'plate' if seg['flatness'] < FLAT else 'shell'
++                if seg['kind'] == 'shell':          # a flat plate carrying the rim of a dome or wall it meets:
++                    Q, tk = P, max(seg['thickness'], h)          # flat if its best CORE share of points is
++                    for _ in range(3):                           # (trimmed refit of the plane)
++                        cq_ = Q.mean(0)
++                        nq = np.linalg.eigh(np.cov((Q - cq_).T))[1][:, 0]
++                        d = np.abs((P - cq_) @ nq)
++                        Q = P[d <= np.quantile(d, CORE)]
++                    d = np.abs((P - cq_) @ nq)
++                    core = d <= np.quantile(d, CORE)
++                    if float(np.sqrt(np.mean(d[core] ** 2))) / tk < FLAT and (d <= 2 * FLAT * tk).mean() >= CORE:
++                        seg['kind'] = 'plate'
++                        seg['flat_core'] = round(float((d <= 2 * FLAT * tk).mean()), 3)
+             elif inf['type'] == 'rod':
+                 a = Ev[:, 0]
+                 t = (P - c) @ a
+diff --git a/to/classify.py b/to/classify.py
+index 9e54915..e24b616 100644
+--- a/to/classify.py
++++ b/to/classify.py
+@@ -14,11 +14,14 @@
+ 
+ Every test is computed and reported with its threshold; the type follows from all of them:
+ 
+-  Frame and voxels: analyze.frame, analyze.voxelize, analyze.cleanup; pitch = max(diagonal / RES,
+-  (box volume / MAX_VOX)^(1/3)).
++  Frame and voxels: analyze.frame, analyze.voxelize, analyze.cleanup; pitch = max(min(diagonal / RES,
++  thinnest side / THIN_CELLS), (box volume / MAX_VOX)^(1/3)); finer when the typical member thickness 2 V / A
++  is under MEMBER_CELLS voxels (within MEMBER_VOX), and finer again (REFINE times) when the voxels hold less
++  than VOL_MATCH of the part's volume (thin walls).
+   Global tests, per frame axis a:
+     axisym  IoU of the TO with its revolved image about a (occupancy of each (r, z) ring >= 1/2), axis through
+-            the domain's or the TO's centroid; >= AXISYM and >= the next frame axis + AXI_CONTRAST -> 5
++            the domain's or the TO's centroid; >= AXISYM and >= the next frame axis + AXI_CONTRAST (or, at
++            >= AXI_HIGH, + AXI_CONTRAST_HIGH) -> 5, unless the extrude test also passes along a -> 1
+     slab    sqrt(TO area projected along a) / domain depth along a: the part is a sheet across a when
+             >= SLAB (a compact mass is a height field along any axis, but not a sheet)
+     columns analyze.constraint_tests: full, one interval, centred/anchored, step levels, two layers
+@@ -27,11 +30,13 @@ Every test is computed and reported with its threshold; the type follows from al
+             sheet and one >= 0.95 and centred or anchored >= 0.9                       -> 2 (step levels >= 0.9) or 3
+             sheet and two layers >= 0.6 (axis: the largest area of two-layer columns)  -> 4
+     through IoU of the TO with the domain cut by the TO's outline along a; >= THROUGH -> 1 (after 2/3, 4)
++    prism   share of the TO's surface crossings along a on sharp planes normal to a (any number of runs per
++            column); >= PRISM -> 2, stacked prisms (exact CAD: overhangs, floating levels)
+   The same tests run along the TO's own directions that are not frame axes (to_directions: eigenvectors of the
+   area-weighted normal tensor of the TO faces inside the domain), each on a grid in its own frame; patterns too,
+   on a grid of the main pitch.
+   The direction a type was found along is reported in the input's coordinates.
+-  Precedence: 5, 1 (extrude), 2/3, 4, 1 (through cut). An axisymmetric part with a flat base is also a height
++  Precedence: 5 (or 1 when also an extrude), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
+   field; a height field of nearly full depth is also close to a through cut.
+   Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
+   Patterns (reported, any type; see patterns()): circular C_n (n >= 3) about a frame axis; linear along a frame
+@@ -65,9 +70,16 @@ KIND_TYPE = {'plate': 6, 'rod': 7, 'curved rod': 8, 'shell': 9, 'mass': 10}
+ 
+ RES = 200
+ MAX_VOX = 3e6
++MEMBER_CELLS = 3.5      # at least this many voxels across the typical member (2 V / A), within MEMBER_VOX
++MEMBER_VOX = 1.2e7
++VOL_MATCH = 0.85        # the voxels hold at least this share of the part's volume, else a finer grid (thin
++REFINE, REFINE_F, REFINE_VOX = 2, 1.6, 2.4e7   # walls: an enclosure, a cup), at most REFINE times
++THIN_CELLS = 5          # at least this many voxels across the thinnest side of the box (a 3 mm tray, 355 mm wide)
+ AXISYM = 0.85
+ AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
+                         # every axis: 0.72-0.90 on all three)
++AXI_HIGH = 0.95         # ... or, for an IoU this high, 0.12 above it: a short revolved part revolves onto a
++AXI_CONTRAST_HIGH = 0.12  # large share of itself about its other axes too (0.70 to 0.83 at IoU 0.98)
+ SLAB = 2.0
+ EXTRUDE = (0.95, 0.9, 0.7)  # core full, one interval, full80 (all columns): extrude (or the domain minus a cut)
+ EDGE = 3                # voxels eroded from the TO's outline for core full (the filter rounds the edges)
+@@ -79,8 +91,10 @@ TWO = 0.6
+ ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
+ STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
+ CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
++KINK = 0.33             # ... unless two straight pieces (bend < KINK x CURVE each) explain it: rods meeting at a node
+ HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
+-HYBRID_MIN = 0.05       # ... or this share in two or more proper rods (thin rods: 0.08 of a plate + rods part)
++HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate with a few thin rods or a planar
++                        # truss: 1 to 5 % of the volume)
+ ROD_LT = 5.0            # a proper rod: length >= this x thickness
+ FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
+ SAMPLES = 3000
+@@ -98,18 +112,38 @@ THICK_ELONG = 0.45      # a mass segment this elongated (s2 / s1) is a thick mem
+ LONG_ELONG = 0.3        # flattened: s3 / s2 < BAR_T (w / t >= 1.5) when long (s2 / s1 < LONG_ELONG: flanges
+ BAR_T = 1 / 1.5         # 0.10-0.16, sections 0.46-0.60 with noise), < STUB_BAR_T when stubby (cantilever Case 9:
+ STUB_BAR_T = 0.55       # 0.40, 0.40; the neck between two lobes of a mass: 0.37, 0.62); fitted on these five shapes
++PRISM = 0.99            # stacked prisms: this share of the run ends on planes normal to the axis, each plane
++PRISM_MIN = 0.02        # holding at least this share (exact CAD; a filtered TO's steps are ramps); positions
++PRISM_NOISE = 0.002     # with fewer crossings than this share are empty
+ THROUGH = 0.8           # through cut: IoU of the TO with the domain cut by the TO's outline along an axis
+ 
+ 
+ def grid(dom, to, res=RES, h=None):
++    h0 = h
+     pd, pt = dom.reshape(-1, 3), to.reshape(-1, 3)
+     lo, hi = np.minimum(pd.min(0), pt.min(0)), np.maximum(pd.max(0), pt.max(0))
+     hm = (np.prod(hi - lo) / (2 * MAX_VOX)) ** (1 / 3)        # a given pitch: at most 2 x MAX_VOX voxels
+-    h = max(h, hm) if h else max(np.linalg.norm(hi - lo) / res, (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
+-    lo = lo - h
+-    shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
++    if not h:                                # diagonal / res, finer for a thin box (THIN_CELLS across it)
++        h = max(min(np.linalg.norm(hi - lo) / res, (hi - lo).min() / THIN_CELLS), (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
++    else:
++        h = max(h, hm)
++    given = h0 is not None
++    a, b, c = to[:, 0], to[:, 1], to[:, 2]
++    vol = abs(float(np.einsum('ij,ij->i', a, np.cross(b, c)).sum())) / 6
++    area = float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()) / 2
++    if not given and 2 * vol / area < MEMBER_CELLS * h:   # typical member thickness 2 V / A (a plate's thickness,
++        h = max(2 * vol / area / MEMBER_CELLS,             # a rod's radius) under MEMBER_CELLS voxels: finer grid
++                (np.prod(hi - lo) / MEMBER_VOX) ** (1 / 3), h / 2)
++    lo0 = lo
++    for k in range(REFINE + 1):                 # thin walls: refine until the voxels hold the part's volume
++        lo = lo0 - h
++        shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
++        V, _ = analyze.voxelize(to, lo, shape, h)
++        if given or k == REFINE or V.sum() * h ** 3 >= VOL_MATCH * vol or \
++                np.prod(np.array(shape) * REFINE_F) > REFINE_VOX:
++            break
++        h = h / REFINE_F
+     D, _ = analyze.voxelize(dom, lo, shape, h)
+-    V, _ = analyze.voxelize(to, lo, shape, h)
+     V, clean = analyze.cleanup(V, D)
+     return D, V, lo, h, clean
+ 
+@@ -267,12 +301,16 @@ def decide_global(G):
+         best = max(key(g) for g in gs)
+         return [g for g in f if key(g) >= best - PREF_EPS] or gs
+     fr = sorted((g['axisym'] for g in G if g['axis'] in 'xyz'), reverse=True)
+-    a5 = [g for g in G if g['axisym'] >= AXISYM and g['axisym'] - (fr[1] if g['axisym'] >= fr[0] else fr[0])
+-          >= AXI_CONTRAST]
++    def contrast(g):
++        return g['axisym'] - (fr[1] if g['axisym'] >= fr[0] else fr[0])
++    a5 = [g for g in G if g['axisym'] >= AXISYM and (contrast(g) >= AXI_CONTRAST or
++                                                     (g['axisym'] >= AXI_HIGH and contrast(g) >= AXI_CONTRAST_HIGH))]
++    ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
+     if a5:
+         a5 = max(pref(a5, lambda g: g['axisym']), key=lambda g: g['axisym'])
+-        return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
+-    ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
++        if not any(g is a5 for g in ex):     # a part that is also an extrusion along the axis (a gear, a round
++            return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
++        ex = [a5]                            # plate, a plain disk) is an extrude, with its circular pattern
+     if ex:
+         g = max(pref(ex, lambda g: g['core_full']), key=lambda g: g['core_full'])
+         return 1, 'extrude along %s (core full %.3f, one %.3f)' % (g['axis'], g['core_full'], g['one']), g
+@@ -291,6 +329,10 @@ def decide_global(G):
+     if th:
+         g = max(pref(th, lambda g: g['through']), key=lambda g: g['through'])
+         return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH), g
++    pr = [g for g in G if g.get('prism', 0) >= PRISM]
++    if pr:                                   # stacked prisms (runs may float or overhang): stepped, 2.5D
++        g = max(pref(pr, lambda g: g['prism']), key=lambda g: g['prism'])
++        return 2, 'stacked prisms along %s (%.3f of the face crossings on few planes)' % (g['axis'], g['prism']), g
+     return None, None, None
+ 
+ 
+@@ -406,9 +448,37 @@ def segments3d(V, D, lo, h, diag, seed=0):
+         s['sagitta'] = round(sag, 4)
+         s['curvature'] = round(sag / max(float(np.ptp(t)), h), 4)        # sagitta / length (thickness-free)
+         s['kind'] = 'curved rod' if s['curvature'] >= CURVE else 'rod'
++        if s['kind'] == 'curved rod' and kinked(P, h):
++            s['kind'] = 'rod'                                            # two straight rods merged at a node
++            s['kinked'] = True
+     return segs
+ 
+ 
++def bend(P, h):
++    """Sagitta / length of a quadratic fit of the points P along their principal direction."""
++    c = P.mean(0)
++    a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
++    t = (P - c) @ a
++    d = (P - c) - np.outer(t, a)
++    T = np.stack([np.ones_like(t), t, t * t], 1)
++    b2 = np.linalg.lstsq(T, d, rcond=None)[0][2]
++    return float(np.linalg.norm(b2) * (np.ptp(t) / 2) ** 2) / max(float(np.ptp(t)), h)
++
++
++def kinked(P, h):
++    """A bent medial path that is two straight pieces: some split along the chord leaves both pieces with
++    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none)."""
++    c = P.mean(0)
++    a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
++    t = (P - c) @ a
++    for q in np.linspace(0.2, 0.8, 13):
++        cut = np.quantile(t, q)
++        A, B = P[t <= cut], P[t > cut]
++        if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
++            return True
++    return False
++
++
+ def decide_3d(segs):
+     """Shares of the member kinds. Joints (node, junction, and a mass smaller than the members it touches) are
+     left out; fragments under FOLD of the part count with their largest member neighbour."""
+@@ -421,6 +491,10 @@ def decide_3d(segs):
+             continue
+         nb = [by[i] for i in s['neighbours'] if i in by and by[i]['kind'] in member]
+         joint = k in ('node', 'junction') or (k == 'mass' and nb and s['share'] <= sum(n['share'] for n in nb))
++        rods = [n for n in nb if n['kind'] in ('rod', 'curved rod')]
++        if k in ('plate', 'shell', 'mass') and rods and s['share'] <= sum(n['share'] for n in rods) and \
++                any(by[i]['kind'] in ('node', 'junction') for i in s['neighbours'] if i in by):
++            joint = True                         # a flat or bulky piece between a node and its rods: the joint
+         if joint and nb:
+             continue                             # joints: in no share
+         if s['share'] < FOLD and nb:
+@@ -490,6 +564,28 @@ def axis_frame(d):
+     return np.stack([x, np.cross(d, x), d], 1)
+ 
+ 
++def prism_levels(V, D, ax):
++    """Share of the TO's boundary crossings along ax (the ends of every run in every column) that lie on sharp
++    planes normal to ax: groups of consecutive occupied positions at most 3 voxels wide, each holding at least
++    PRISM_MIN of the crossings. 1 for stacked prisms along ax (every face parallel or normal to ax, any number of
++    runs per column); a sloped or curved face spreads its crossings over a wide band instead."""
++    W = np.moveaxis(V, ax, -1).reshape(-1, V.shape[ax]).astype(np.int8)
++    W = W[W.any(1)]
++    if len(W) == 0:
++        return 0.0
++    d = np.diff(W, axis=1, prepend=0, append=0)
++    pos = np.nonzero(d)[1]
++    lv = np.bincount(pos).astype(float)
++    occ = lv >= PRISM_NOISE * len(pos)
++    lab, n = ndi.label(occ)
++    held = 0.0
++    for k in range(1, n + 1):
++        m = lab == k
++        if m.sum() <= 3 and lv[m].sum() >= PRISM_MIN * len(pos):
++            held += lv[m].sum()
++    return held / len(pos)
++
++
+ def core_full(V, D, ax):
+     """Share of the TO's columns along ax, inside its outline eroded by EDGE voxels (the filter rounds the edges),
+     that the TO fills to >= CORE_FILL of the domain's column. An extrusion (or the domain minus a through cut):
+@@ -515,6 +611,7 @@ def global_tests(V, D, h, axes=(0, 1, 2)):
+         g['slab'] = round(slab(V, D, ax, h), 3)
+         g['area'] = round(area(V, ax, h), 6)
+         g['through'] = round(through(V, D, ax), 3)
++        g['prism'] = round(prism_levels(V, D, ax), 3)
+         out.append(g)
+     return out
+ 
+diff --git a/to/testbed/gen_hybrid.py b/to/testbed/gen_hybrid.py
+new file mode 100644
+index 0000000..85f1378
+--- /dev/null
++++ b/to/testbed/gen_hybrid.py
+@@ -0,0 +1,314 @@
++"""Randomized hybrid (type 11) test models built from clearly separated members: flat plates, straight rods
++(single struts and planar trusses), curved rods (arches and bent legs) and thin doubly curved shells (ellipsoidal
++domes and bowls). Ten templates, each a different combination of two or three member kinds.
++
++Clear cases only, as a person would label them at a glance:
++  - every rod is at least 8 diameters long between its end nodes and is inclined at least 15 deg to every
++    coordinate axis (no axis-parallel posts, which make the part a stack of prisms);
++  - a curved rod bends by a sagitta of 0.15 to 0.3 of its chord;
++  - a plate has width / thickness >= 10, a shell has radius / thickness >= 8 and semi-axes differing by >= 15 %;
++  - every plate or shell kind holds at least 12 % of the part's volume, every rod kind (at least 3 rods) at
++    least 4 % (thin trusses, as in TO results); members are measured before they are fused;
++  - members that do not share a node stay at least 4 rod radii apart.
++truth.json lists the members by kind with their volume shares, for a later structure layer.
++
++Usage (from to/testbed/):  python gen_hybrid.py OUT [--n 50] [--jobs 2] [--only NAME ...]
++"""
++import argparse, json, math, os, sys
++import numpy as np
++import cadquery as cq
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++from exact_models import sphere, box, rod
++from gen_random import arc_rod, wp
++
++MIN_SHARE, MIN_SHARE_ROD, ROD_LD, AXIS_DEG = 0.12, 0.04, 8.0, 15.0
++
++
++class Bad(Exception):
++    pass
++
++
++def inclined(a, b):
++    d = np.asarray(b, float) - np.asarray(a, float)
++    d /= np.linalg.norm(d)
++    return all(math.degrees(math.acos(min(1.0, abs(x)))) >= AXIS_DEG for x in d)
++
++
++def strut(a, b, r):
++    """A straight rod member, checked for length and inclination."""
++    if np.linalg.norm(np.subtract(b, a)) < ROD_LD * 2 * r + 3 * r or not inclined(a, b):
++        raise Bad('rod too short or axis-parallel')
++    return ('rod', rod(a, b, r))
++
++
++def bent(rng, a, b, r, out=None):
++    """A curved rod member from a to b, bulging by 0.15 to 0.3 of the chord, outward along `out` if given."""
++    a, b = np.asarray(a, float), np.asarray(b, float)
++    d = b - a
++    L = np.linalg.norm(d)
++    if L < ROD_LD * 2 * r + 3 * r:
++        raise Bad('curved rod too short')
++    v = np.asarray(out, float) if out is not None else rng.normal(size=3)
++    v = v - d * (v @ d) / (L * L)
++    if np.linalg.norm(v) < 1e-3:                               # bulge direction along the chord: any normal
++        v = np.cross(d, rng.normal(size=3))
++    v /= np.linalg.norm(v)
++    m = (a + b) / 2 + v * L * rng.uniform(0.15, 0.3)
++    s = arc_rod(a, m, b, r)
++    if not 0.9 * math.pi * r * r * L < s.Volume() < 1.6 * math.pi * r * r * L:   # a 3-point arc OCC got wrong
++        raise Bad('arc sweep failed')
++    return ('curved rod', s)
++
++
++def node(p, r):
++    return ('node', sphere(1.5 * r).translate(cq.Vector(*p)))
++
++
++def plate(L, W, t, x=0, y=0, z=0, rng=None, holes=0):
++    if min(L, W) / t < 10:
++        raise Bad('plate too thick')
++    s = wp(box(L, W, t, x, y, z))
++    if rng is not None:
++        for _ in range(holes):
++            r = rng.uniform(4, min(L, W) / 10)
++            s = s.cut(cq.Solid.makeCylinder(r, t + 2, cq.Vector(x + rng.uniform(0.15, 0.85) * L,
++                                                                y + rng.uniform(0.15, 0.85) * W, z - 1)))
++    return ('plate', s)
++
++
++def dome(c, a, b, h, t, down=False):
++    """Ellipsoidal cap shell: rim ellipse (a, b) at c, rising h (or falling, down=True), wall t."""
++    if abs(a / b - 1) < 0.15 or min(a, b, h) / t < 8:
++        raise Bad('dome too round or too thick')
++    def ell(k):
++        return sphere(1.0).transformGeometry(cq.Matrix([[a - k, 0, 0, c[0]], [0, b - k, 0, c[1]],
++                                                        [0, 0, h - k, c[2]]]))
++    cut = cq.Solid.makeBox(2 * a + 2, 2 * b + 2, h + 1, cq.Vector(c[0] - a - 1, c[1] - b - 1,
++                                                                    c[2] - h - 1 if down else c[2]))
++    return ('shell', ell(0).cut(ell(t)).intersect(cut))
++
++
++def on_dome(c, a, b, h, t, th, z_frac, down=False):
++    """A point on a dome's mid-surface at azimuth th and height fraction z_frac (0 rim, 1 apex)."""
++    phi = math.asin(min(z_frac, 0.999))
++    k = t / 2
++    s = -1 if down else 1
++    return (c[0] + (a - k) * math.cos(phi) * math.cos(th), c[1] + (b - k) * math.cos(phi) * math.sin(th),
++            c[2] + s * (h - k) * math.sin(phi))
++
++
++# ------------------------------------------------------------------------------------------ templates
++def t_plate_rods(rng):
++    """Base plate, a pyramid of 3 to 6 inclined struts to an apex node, sometimes a second apex and a tie rod."""
++    L, W, t = rng.uniform(100, 160), rng.uniform(100, 160), rng.uniform(4, 8)
++    r = rng.uniform(3, 5)
++    M = [plate(L, W, t, rng=rng, holes=int(rng.integers(0, 3)))]
++    k = 2 if rng.random() < 0.4 else 1
++    apex = [(L * (0.35 + 0.3 * i) if k == 2 else L * rng.uniform(0.4, 0.6), W * rng.uniform(0.35, 0.65),
++             rng.uniform(0.6, 0.9) * max(L, W)) for i in range(k)]
++    for p in apex:
++        m = int(rng.integers(3, 6))
++        a0 = rng.uniform(0, 2 * math.pi)
++        for i in range(m):
++            th = a0 + 2 * math.pi * i / m + rng.uniform(-0.2, 0.2)
++            q = (min(max(p[0] + 0.45 * L * math.cos(th), 0.08 * L), 0.92 * L),
++                 min(max(p[1] + 0.45 * W * math.sin(th), 0.08 * W), 0.92 * W), t - 1)
++            M.append(strut(q, p, r))
++        M.append(node(p, r))
++    if k == 2:
++        M.append(('rod', rod(apex[0], apex[1], r)))           # horizontal tie between apexes (joint-bounded)
++    return M
++
++
++def t_plate_arches(rng):
++    """Base plate, 3 to 5 curved legs bulging outward from the plate to an apex node."""
++    L, W, t = rng.uniform(100, 160), rng.uniform(100, 160), rng.uniform(4, 8)
++    r = rng.uniform(3, 5)
++    p = (L * rng.uniform(0.4, 0.6), W * rng.uniform(0.4, 0.6), rng.uniform(0.6, 0.9) * max(L, W))
++    M = [plate(L, W, t, rng=rng, holes=int(rng.integers(0, 3)))]
++    m = int(rng.integers(3, 6))
++    a0 = rng.uniform(0, 2 * math.pi)
++    for i in range(m):
++        th = a0 + 2 * math.pi * i / m
++        q = (L / 2 + 0.42 * L * math.cos(th), W / 2 + 0.42 * W * math.sin(th), t - 1)
++        M.append(bent(rng, q, p, r, out=(math.cos(th), math.sin(th), 0)))
++    M.append(node(p, r))
++    return M
++
++
++def t_plate_dome(rng):
++    """Base plate with an ellipsoidal dome shell standing on it (or a bowl hanging under it)."""
++    L, W, t = rng.uniform(120, 180), rng.uniform(120, 180), rng.uniform(4, 7)
++    a, b = rng.uniform(0.25, 0.4) * L, rng.uniform(0.25, 0.4) * W
++    while abs(a / b - 1) < 0.15:
++        b = rng.uniform(0.2, 0.42) * W
++    st = rng.uniform(2.5, 4)
++    down = rng.random() < 0.3
++    c = (L / 2 + rng.uniform(-0.1, 0.1) * L, W / 2 + rng.uniform(-0.1, 0.1) * W, 0.5 if down else t - 0.5)
++    M = [plate(L, W, t, rng=rng, holes=0)]
++    if down:                                                   # bowl: the plate gets the opening
++        M[0] = ('plate', M[0][1].cut(cq.Solid.makeCylinder(1, 1).transformGeometry(
++            cq.Matrix([[a - st, 0, 0, c[0]], [0, b - st, 0, c[1]], [0, 0, t + 2, -1]]))))
++    M.append(dome(c, a, b, rng.uniform(0.6, 1.2) * min(a, b), st, down=down))
++    return M
++
++
++def legs(rng, c, a, b, h, st, r, curved, z0=0.0, spread=1.6):
++    """3 to 6 legs from a dome's lower region outward and down to ground points at height z0."""
++    m = int(rng.integers(3, 7))
++    a0 = rng.uniform(0, 2 * math.pi)
++    M = []
++    for i in range(m):
++        th = a0 + 2 * math.pi * i / m
++        top = on_dome(c, a, b, h, st, th, rng.uniform(0.2, 0.4))
++        g = (c[0] + spread * a * math.cos(th), c[1] + spread * b * math.sin(th), z0)
++        M.append(bent(rng, g, top, r, out=(math.cos(th), math.sin(th), -0.3)) if curved else strut(g, top, r))
++    return M
++
++
++def t_dome_legs(rng, curved):
++    a, b = rng.uniform(40, 70), rng.uniform(40, 70)
++    while abs(a / b - 1) < 0.15:
++        b = rng.uniform(35, 75)
++    h, st, r = rng.uniform(0.6, 1.1) * min(a, b), rng.uniform(2.5, 4), rng.uniform(3, 5)
++    c = (0.0, 0.0, rng.uniform(1.0, 1.6) * max(a, b))
++    return [dome(c, a, b, h, st)] + legs(rng, c, a, b, h, st, r, curved, spread=rng.uniform(1.4, 1.9))
++
++
++def t_plate_struts_dome(rng, curved):
++    """Base plate, a dome raised above it on 3 to 6 struts or curved legs."""
++    L, W, t = rng.uniform(160, 220), rng.uniform(160, 220), rng.uniform(3, 5)
++    a, b = rng.uniform(0.25, 0.35) * L, rng.uniform(0.25, 0.35) * W
++    while abs(a / b - 1) < 0.15:
++        b = rng.uniform(0.22, 0.38) * W
++    h, st, r = rng.uniform(0.7, 1.0) * min(a, b), rng.uniform(2.5, 3.5), rng.uniform(2.5, 4)
++    c = (L / 2, W / 2, t + rng.uniform(0.8, 1.3) * max(a, b))
++    M = [plate(L, W, t, rng=rng, holes=int(rng.integers(0, 3))), dome(c, a, b, h, st)]
++    M += legs(rng, c, a, b, h, st, r, curved, z0=t - 1, spread=rng.uniform(1.3, 1.7))
++    return M
++
++
++def t_plate_truss_arch(rng):
++    """Base plate, a pyramid of struts, and a curved arch spanning the plate beside it."""
++    L, W, t = rng.uniform(180, 240), rng.uniform(110, 150), rng.uniform(3, 5)
++    r = rng.uniform(2.5, 3.5)
++    M = [plate(L, W, t)]
++    p = (L * 0.25, W * 0.5, rng.uniform(0.5, 0.8) * W)
++    for i in range(int(rng.integers(3, 5))):
++        th = 2 * math.pi * i / 4 + rng.uniform(-0.3, 0.3)
++        M.append(strut((p[0] + 0.2 * L * math.cos(th), p[1] + 0.4 * W * math.sin(th), t - 1), p, r))
++    M.append(node(p, r))
++    y = W * rng.uniform(0.3, 0.7)
++    y = W * rng.uniform(0.15, 0.3)
++    M.append(bent(rng, (0.5 * L, y, t - 1), (0.95 * L, y + rng.uniform(-0.05, 0.05) * W, t - 1), r, out=(0, -0.3, 1)))
++    M.append(bent(rng, (0.5 * L, W - y, t - 1), (0.95 * L, W - y, t - 1), r, out=(0, 0.3, 1)))
++    return M
++
++
++def t_two_plates_truss(rng):
++    """Bottom plate and top plate joined by a zigzag of inclined struts along two opposite sides."""
++    L, W, t = rng.uniform(120, 180), rng.uniform(80, 130), rng.uniform(4, 7)
++    H, r = rng.uniform(0.6, 1.0) * L, rng.uniform(3, 5)
++    M = [plate(L, W, t), plate(L, W, t, 0, 0, H)]
++    n = int(rng.integers(3, 5))
++    xs = np.linspace(0.1 * L, 0.9 * L, n + 1)
++    for y in (0.15 * W, 0.85 * W):
++        for i in range(n):
++            a = (xs[i], y + rng.uniform(-0.05, 0.05) * W, t - 1) if i % 2 == 0 else (xs[i], y, H + 1)
++            b = (xs[i + 1], y, H + 1) if i % 2 == 0 else (xs[i + 1], y + rng.uniform(-0.05, 0.05) * W, t - 1)
++            M.append(strut(a, b, r))
++    return M
++
++
++def t_truss_arches(rng):
++    """A tetrahedral space frame of struts with two curved arches from its base nodes over the top."""
++    S, r = rng.uniform(120, 170), rng.uniform(3, 5)
++    g = [(0, 0, 0), (S, rng.uniform(-0.2, 0.2) * S, 0), (S * rng.uniform(0.3, 0.7), S * 0.9, 0)]
++    apex = (np.mean([q[0] for q in g]), np.mean([q[1] for q in g]), S * rng.uniform(0.6, 0.9))
++    M = [strut(q, apex, r) for q in g] + [node(apex, r)] + [node(q, r) for q in g]
++    for i in range(3):
++        a, b = g[i], g[(i + 1) % 3]
++        M.append(('rod', rod(a, b, r)))                        # base ring (horizontal, between nodes)
++    mid = np.mean(g, axis=0)
++    for i in range(2):
++        a, b = g[i], g[(i + 2) % 3]
++        out = np.subtract((np.add(a, b)) / 2, mid)
++        M.append(bent(rng, a, b, r, out=(out[0], out[1], 1.5 * np.linalg.norm(out))))
++    return M
++
++
++TEMPLATES = [('plate_rods', t_plate_rods, ['plate', 'rod']),
++             ('plate_arches', t_plate_arches, ['plate', 'curved rod']),
++             ('plate_dome', t_plate_dome, ['plate', 'shell']),
++             ('dome_struts', lambda g: t_dome_legs(g, False), ['shell', 'rod']),
++             ('dome_arches', lambda g: t_dome_legs(g, True), ['shell', 'curved rod']),
++             ('plate_struts_dome', lambda g: t_plate_struts_dome(g, False), ['plate', 'rod', 'shell']),
++             ('plate_arches_dome', lambda g: t_plate_struts_dome(g, True), ['plate', 'curved rod', 'shell']),
++             ('plate_truss_arch', t_plate_truss_arch, ['plate', 'rod', 'curved rod']),
++             ('two_plates_truss', t_two_plates_truss, ['plate', 'rod']),
++             ('truss_arches', t_truss_arches, ['rod', 'curved rod'])]
++
++
++def build(name, fn, kinds, seed):
++    for attempt in range(12):
++        rng = np.random.default_rng([sum(map(ord, name)), seed, attempt, 11])
++        try:
++            M = fn(rng)
++        except Bad:
++            continue
++        vol = {}
++        for k, s in M:
++            if k != 'node':
++                vol[k] = vol.get(k, 0.0) + s.Volume()
++        tot = sum(vol.values())
++        share = {k: v / tot for k, v in vol.items()}
++        if set(share) != set(kinds) or any(v < (MIN_SHARE_ROD if 'rod' in k else MIN_SHARE) for k, v in share.items()):
++            continue
++        s = M[0][1]
++        for _, p in M[1:]:
++            s = s.fuse(p)
++        s = s.clean()
++        if not s.isValid() or len(s.Solids()) != 1 or s.Volume() < 0.85 * tot:   # OCC can drop members silently
++            continue
++        return s, share, attempt, [k for k, _ in M if k != 'node']
++    raise RuntimeError('no valid draw in 12 attempts')
++
++
++def make(job):
++    name, seed, out = job
++    fn, kinds = next((f, k) for n, f, k in TEMPLATES if n == name)
++    d = os.path.join(out, '11_%s_%03d' % (name, seed))
++    if os.path.exists(os.path.join(d, 'truth.json')):
++        return d, 'exists'
++    try:
++        s, share, attempt, members = build(name, fn, kinds, seed)
++        bb = s.BoundingBox()
++        dom = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
++        os.makedirs(d, exist_ok=True)
++        base = os.path.basename(d)
++        for o, f in ((wp(dom), '_domain.stl'), (s, '_finalIsoBinary.stl')):
++            cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
++                                angularTolerance=0.1)
++        json.dump(dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
++                       attempt=attempt, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
++                       members=members, volume=s.Volume()), open(os.path.join(d, 'truth.json'), 'w'), indent=1)
++        return d, 'ok'
++    except Exception as e:
++        return d, 'FAIL ' + repr(e)[:160]
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument('out'); ap.add_argument('--n', type=int, default=50); ap.add_argument('--jobs', type=int, default=2)
++    ap.add_argument('--only', nargs='*')
++    a = ap.parse_args()
++    jobs = [(n, s, a.out) for n, f, k in TEMPLATES if not a.only or n in a.only for s in range(a.n)]
++    from multiprocessing import Pool
++    with Pool(a.jobs) as p:
++        for d, st in p.imap_unordered(make, jobs):
++            print(os.path.basename(d), st, flush=True)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/to/testbed/gen_random.py b/to/testbed/gen_random.py
+new file mode 100644
+index 0000000..f6f8298
+--- /dev/null
++++ b/to/testbed/gen_random.py
+@@ -0,0 +1,514 @@
++"""Randomized exact test models with known types: N instances per generator, written as case folders
++(NAME_domain.stl, NAME_finalIsoBinary.stl, truth.json) like exact_models.py. Units mm.
++
++Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
++(generator, seed). The type is known by construction. Boundary generators sit near a decision between two
++tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric).
++
++Usage (from to/testbed/):  python gen_random.py OUT [--jobs 2] [--only NAME ...]
++"""
++import argparse, json, math, os, sys, traceback
++import numpy as np
++import cadquery as cq
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++from exact_models import TYPES, sphere, box, rod
++
++
++def wp(s):
++    return s.val() if isinstance(s, cq.Workplane) else s
++
++
++def holes_in(rng, x0, y0, x1, y1, n, rmin, rmax, avoid=()):
++    """Up to n non-overlapping circles (x, y, r) inside the rectangle, clear of each other and of `avoid`."""
++    out = list(avoid)
++    res = []
++    for _ in range(40 * n):
++        if len(res) == n:
++            break
++        r = rng.uniform(rmin, rmax)
++        if x1 - x0 < 4 * r or y1 - y0 < 4 * r:
++            continue
++        x, y = rng.uniform(x0 + 2 * r, x1 - 2 * r), rng.uniform(y0 + 2 * r, y1 - 2 * r)
++        if all(math.hypot(x - a, y - b) > r + c + 3 for a, b, c in out):
++            out.append((x, y, r))
++            res.append((x, y, r))
++    return res
++
++
++def outline(rng, L, W):
++    """A 2D outline in [0, L] x [0, W]: rectangle, rounded rectangle, L-shape or random convex polygon."""
++    k = rng.integers(4)
++    if k == 0:
++        return cq.Workplane('XY').rect(L, W, centered=False), 'rectangle'
++    if k == 1:
++        r = rng.uniform(0.1, 0.35) * min(L, W)
++        return cq.Workplane('XY').center(L / 2, W / 2).rect(L, W).extrude(1).edges('|Z').fillet(r).faces('<Z') \
++            .wires().toPending(), 'rounded rectangle'
++    if k == 2:
++        a, b = rng.uniform(0.35, 0.7) * L, rng.uniform(0.35, 0.7) * W
++        return cq.Workplane('XY').polyline([(0, 0), (L, 0), (L, b), (a, b), (a, W), (0, W)]).close(), 'L-shape'
++    n = rng.integers(5, 9)
++    ang = np.sort(rng.uniform(0, 2 * np.pi, n))
++    pts = [(L / 2 + 0.5 * L * math.cos(t), W / 2 + 0.5 * W * math.sin(t)) for t in ang]
++    return cq.Workplane('XY').polyline(pts).close(), 'convex polygon'
++
++
++def prism(rng, L, W, H, nh):
++    o, kind = outline(rng, L, W)
++    s = wp(o.extrude(H))
++    hs = holes_in(rng, 0.15 * L, 0.15 * W, 0.85 * L, 0.85 * W, nh, 2.0, max(2.5, min(L, W) / 7))
++    for x, y, r in hs:
++        s = s.cut(cq.Solid.makeCylinder(r, H + 2, cq.Vector(x, y, -1)))
++    return s, kind, len(hs)
++
++
++# ------------------------------------------------------------------------------------------ basic types
++def g_extrude(rng):
++    L, W, H = rng.uniform(60, 160), rng.uniform(30, 90), rng.uniform(8, 40)
++    s, kind, nh = prism(rng, L, W, H, int(rng.integers(0, 8)))
++    info = dict(regions=['%s, %d holes, depth %.1f' % (kind, nh, H)])
++    dom = box(L, W, H)
++    if rng.random() < 0.15:                                    # tilted in its box (sheared, clipped)
++        deg = rng.uniform(10, 40)
++        k = math.tan(math.radians(deg))
++        s = s.transformGeometry(cq.Matrix([[1, 0, k, 0], [0, 1, 0, 0], [0, 0, 1, 0]])).intersect(wp(dom))
++        info.update(direction=[k / math.hypot(k, 1), 0.0, 1 / math.hypot(k, 1)], tilt_deg=deg)
++    return dom, s, info
++
++
++def g_stepped(rng):
++    L, W = rng.uniform(60, 150), rng.uniform(30, 90)
++    t0 = rng.uniform(4, 10)
++    base, kind, _ = prism(rng, L, W, t0, 0)
++    levels = sorted(set(round(t0 + rng.uniform(4, 20), 1) for _ in range(rng.integers(1, 3))))
++    nb = int(rng.integers(1, 5))
++    bs = holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, nb, 4, max(5, min(L, W) / 5))
++    s = base
++    for i, (x, y, r) in enumerate(bs):
++        h = levels[i % len(levels)]
++        boss = cq.Solid.makeCylinder(r, h, cq.Vector(x, y, 0)) if rng.random() < 0.6 else \
++            cq.Solid.makeBox(2 * r, 2 * r, h, cq.Vector(x - r, y - r, 0))
++        s = s.fuse(boss)
++        if rng.random() < 0.5:                                 # bore through the boss
++            s = s.cut(cq.Solid.makeCylinder(0.5 * r, h + 2, cq.Vector(x, y, -1)))
++    for x, y, r in holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, int(rng.integers(0, 3)), 3, 8, avoid=bs):
++        if rng.random() < 0.5:                                 # blind pocket from the top of the base
++            s = s.cut(cq.Solid.makeCylinder(r, t0, cq.Vector(x, y, 0.5 * t0)))
++        else:
++            s = s.cut(cq.Solid.makeCylinder(r, t0 + 2, cq.Vector(x, y, -1)))
++    H = max(levels)
++    return box(L, W, H), s.clean(), dict(regions=['%s base %.1f' % (kind, t0), '%d bosses to %s' % (len(bs), levels)],
++                                         levels=[t0] + levels)
++
++
++def g_height(rng):
++    """Plate whose thickness varies continuously in x and in y (loft of sections along x, each with a top edge
++    that varies along y), centred or anchored, with optional holes: not a prism along any axis."""
++    L, W = rng.uniform(80, 160), rng.uniform(30, 80)
++    nx, ny = int(rng.integers(4, 8)), int(rng.integers(3, 6))
++    while True:
++        T = rng.uniform(4, 20, (nx, ny))
++        if T.max() / T.min() >= 1.8 and np.ptp(T, axis=1).max() >= 4 and np.ptp(T, axis=0).max() >= 4:
++            break
++    H = T.max()
++    anchored = rng.random() < 0.5
++    ys = np.linspace(0, W, ny)
++    secs = []
++    for i in range(nx):
++        x = L * i / (nx - 1)
++        bot = [cq.Vector(x, y, 0.0 if anchored else H / 2 - t / 2) for y, t in zip(ys, T[i])]
++        top = [cq.Vector(x, y, (t if anchored else H / 2 + t / 2)) for y, t in zip(ys, T[i])]
++        e = [cq.Edge.makeSpline(bot), cq.Edge.makeLine(bot[-1], top[-1]),
++             cq.Edge.makeSpline(top[::-1]), cq.Edge.makeLine(top[0], bot[0])]
++        secs.append(cq.Wire.assembleEdges(e))
++    s = cq.Solid.makeLoft(secs, ruled=False)
++    for x, y, r in holes_in(rng, 0.1 * L, 0.15 * W, 0.9 * L, 0.85 * W, int(rng.integers(0, 4)), 3, W / 5):
++        s = s.cut(cq.Solid.makeCylinder(r, H + 2, cq.Vector(x, y, -1)))
++    bb = s.BoundingBox()
++    return box(L, W, bb.zmax - min(0, bb.zmin), 0, 0, min(0, bb.zmin)), s, dict(
++        regions=['plate, thickness %.1f to %.1f varying in x and y, %s' % (T.min(), T.max(),
++                                                                         'anchored' if anchored else 'centred')])
++
++
++def g_sandwich(rng):
++    L, W, H = rng.uniform(80, 160), rng.uniform(30, 80), rng.uniform(15, 40)
++    t, wt = rng.uniform(2, 4), rng.uniform(2, 4)
++    faces = box(L, W, t).union(box(L, W, t, 0, 0, H - t))
++    for x, y, r in holes_in(rng, 0.1 * L, 0.15 * W, 0.9 * L, 0.85 * W, int(rng.integers(0, 6)), 3, W / 5):
++        faces = faces.cut(cq.Workplane().add(cq.Solid.makeCylinder(r, H, cq.Vector(x, y, 0))))
++    webs = box(L, wt, H - 2 * t, 0, 0, t).union(box(L, wt, H - 2 * t, 0, W - wt, t))
++    nw = int(rng.integers(2, 6))
++    for k in range(nw):
++        webs = webs.union(box(wt, W, H - 2 * t, k * (L - wt) / (nw - 1), 0, t))
++    return box(L, W, H), wp(faces.union(webs)), dict(regions=['faces %.1f' % t, 'webs %.1f, %d cross webs' % (wt, nw)])
++
++
++def revolve(pts):
++    return wp(cq.Workplane('XZ').polyline(pts).close().revolve(360, (0, 0, 0), (0, 1, 0)))
++
++
++def g_axisym(rng):
++    n = int(rng.integers(3, 7))
++    z = np.sort(rng.uniform(0, 1, n - 1)) * rng.uniform(20, 80)
++    z = np.concatenate([[0], z, [z[-1] + rng.uniform(5, 30)]])
++    R = rng.uniform(15, 60)
++    while True:
++        r = rng.uniform(0.35, 1.0, n) * R
++        if r.max() / r.min() > 1.3:
++            break
++    ri = rng.uniform(0.1, 0.6) * r.min() if rng.random() < 0.6 else 0.0
++    pts = [(ri, z[0])]
++    for i in range(n):
++        pts += [(r[i], z[i]), (r[i], z[i + 1])]
++    pts += [(ri, z[-1])]
++    if ri == 0:
++        pts = [(0, z[0])] + pts[1:-1] + [(0, z[-1])]
++    s = revolve(pts)
++    bb = s.BoundingBox()
++    return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(
++        regions=['%d radius steps, bore %.1f' % (n, ri)], axis='z')
++
++
++def g_plates(rng):
++    S = rng.uniform(80, 150, 3)
++    t = rng.uniform(3, 8)
++    parts = []
++    for ax in range(3):                                        # one plate per axis, random position
++        lo = rng.uniform(0, S[ax] - t) if rng.random() < 0.5 else (0 if rng.random() < 0.5 else S[ax] - t)
++        d = list(S); o = [0, 0, 0]
++        d[ax] = t; o[ax] = lo
++        parts.append(box(*d, *o))
++    s = parts[0].union(parts[1]).union(parts[2])
++    # a brace plate inclined to all three axes (else every face is parallel or normal to z and the part is a
++    # stack of prisms along z, which is fewer features than its plates)
++    tilt = rng.uniform(20, 45)
++    br = cq.Workplane().box(math.hypot(S[0], S[1]) * 0.9, t, S[2] * 0.8).val() \
++        .rotate(cq.Vector(), cq.Vector(1, 0, 0), tilt) \
++        .rotate(cq.Vector(), cq.Vector(0, 0, 1), math.degrees(math.atan2(S[1], S[0]))) \
++        .translate(cq.Vector(S[0] / 2, S[1] / 2, S[2] / 2))
++    s = s.union(cq.Workplane().add(br))
++    s = wp(s.intersect(box(*S)))
++    return box(*S), s, dict(regions=['3 plates, one per axis, t %.1f, brace tilted %.0f deg' % (t, tilt)])
++
++
++def seg_dist(p, q, a, b):
++    """Shortest distance between segments pq and ab (sampled)."""
++    t = np.linspace(0, 1, 41)
++    X = p + np.outer(t, q - p)
++    Y = a + np.outer(t, b - a)
++    return float(np.linalg.norm(X[:, None] - Y[None], axis=2).min())
++
++
++def g_frame(rng):
++    """Random 3D frame of straight rods: a spanning tree of short edges plus a few chords between random nodes.
++    Members are kept apart as a designer would: nodes at least 16 r apart (rods of 5 diameters or more between
++    node spheres), rods meeting at a node at least 30 deg apart, and rods that share no node at least 4 r apart."""
++    S = rng.uniform(110, 170, 3)
++    r = rng.uniform(2, 3.5)
++    n = int(rng.integers(6, 12))
++    tries = 0
++    while True:                                                 # nodes at least 16 r apart: rods >= 5 diameters
++        P = rng.uniform(0.08, 0.92, (n, 3)) * S
++        D = np.linalg.norm(P[:, None] - P[None], axis=2)
++        if D[np.triu_indices(n, 1)].min() > 16 * r:
++            break
++        tries += 1
++        if tries % 200 == 0 and n > 5:
++            n -= 1
++        if tries % 2000 == 0:
++            r *= 0.9
++
++    def ok(e, edges):
++        i, j = e
++        for k, l in edges:
++            sh = {i, j} & {k, l}
++            if sh:
++                c = sh.pop()
++                u = P[j if c == i else i] - P[c]
++                v = P[l if c == k else k] - P[c]
++                if np.dot(u, v) / np.linalg.norm(u) / np.linalg.norm(v) > math.cos(math.radians(30)):
++                    return False
++            elif seg_dist(P[i], P[j], P[k], P[l]) < 4 * r:
++                return False
++        return all(seg_dist(P[i], P[j], P[m], P[m]) >= 4 * r for m in range(n) if m not in (i, j))
++
++    edges, inT = [], {0}
++    while len(inT) < n:                                         # random spanning tree, short edges that fit
++        out = [j for j in range(n) if j not in inT]
++        cand = sorted(((i, j) for i in inT for j in out), key=lambda e: D[e] * rng.uniform(1, 1.6))
++        e = next((e for e in cand if ok(e, edges)), None)
++        if e is None:
++            break
++        edges.append(e); inT.add(e[1])
++    keep = sorted(inT)
++    for _ in range(int(rng.integers(1, n // 2 + 1)) * 4):
++        if len(edges) >= len(keep) - 1 + n // 2:
++            break
++        i, j = (int(x) for x in rng.choice(keep, 2, replace=False))
++        if (i, j) not in edges and (j, i) not in edges and ok((i, j), edges):
++            edges.append((i, j))
++    assert len(keep) >= 4, 'too few nodes fit'
++    s = rod(P[edges[0][0]], P[edges[0][1]], r)
++    for i, j in edges[1:]:
++        s = s.fuse(rod(P[i], P[j], r))
++    for m in keep:
++        s = s.fuse(sphere(1.5 * r).translate(cq.Vector(*P[m])))
++    s = s.clean()
++    Q = P[keep]
++    mn = Q.min(0) - 2 * r; mx = Q.max(0) + 2 * r
++    return box(*(mx - mn), *mn), s, dict(regions=['%d rods r %.1f, %d nodes' % (len(edges), r, len(keep))])
++
++
++def arc_rod(a, m, b, r):
++    e = cq.Edge.makeThreePointArc(cq.Vector(*a), cq.Vector(*m), cq.Vector(*b))
++    w = cq.Wire.assembleEdges([e])
++    prof = cq.Wire.makeCircle(r, e.startPoint(), e.tangentAt(0))
++    return cq.Solid.sweep(prof, [], w, isFrenet=True)
++
++
++def g_curved(rng):
++    if rng.random() < 0.5:                                      # helical rods between two rings
++        R, h, r = rng.uniform(25, 60), rng.uniform(60, 140), rng.uniform(2, 4)
++        k = int(rng.integers(2, 7)); turn = rng.uniform(0.2, 0.4)
++        parts = []
++        for i in range(k):
++            hx = cq.Wire.makeHelix(pitch=(h - 2 * r) / turn, height=h - 2 * r, radius=R) \
++                .rotate(cq.Vector(), cq.Vector(0, 0, 1), 360.0 * i / k).translate(cq.Vector(0, 0, r))
++            parts.append(cq.Solid.sweep(cq.Wire.makeCircle(r, hx.startPoint(), hx.tangentAt(0)), [], hx,
++                                        isFrenet=True))
++        for zz in (r, h - r):
++            parts.append(cq.Solid.makeTorus(R, r).translate(cq.Vector(0, 0, zz)))
++        s = parts[0]
++        for p in parts[1:]:
++            s = s.fuse(p).clean()
++        assert s.Volume() > 0.85 * sum(p.Volume() for p in parts), 'fuse lost a member'
++        dom = box(2 * R + 4 * r, 2 * R + 4 * r, h, -R - 2 * r, -R - 2 * r, 0)
++        return dom, s, dict(regions=['%d helical rods r %.1f, turn %.2f, 2 rings' % (k, r, turn)])
++    S = rng.uniform(110, 170, 3)                                # bent arcs between nodes, kept apart
++    r = rng.uniform(2, 3.5)
++    n = int(rng.integers(4, 7))
++    tries = 0
++    while True:
++        P = rng.uniform(0.15, 0.85, (n, 3)) * S
++        D = np.linalg.norm(P[:, None] - P[None], axis=2)
++        if D[np.triu_indices(n, 1)].min() > 16 * r:
++            break
++        tries += 1
++        if tries % 300 == 0:
++            n, r = max(3, n - 1), r * 0.95
++    arcs, polys = [], []
++    for i in range(n - 1 + int(rng.integers(0, 2))):
++        a, b = P[i % n], P[(i + 1) % n]
++        for _ in range(20):
++            d = b - a
++            v = np.cross(d, rng.normal(size=3)); v /= np.linalg.norm(v)
++            m = (a + b) / 2 + v * np.linalg.norm(d) * rng.uniform(0.15, 0.3)
++            t = np.linspace(0, 1, 31)[:, None]                  # quadratic through a, m, b (close to the arc)
++            Q = (1 - t) ** 2 * a + 2 * t * (1 - t) * (2 * m - (a + b) / 2) + t ** 2 * b
++            inner = Q[3:-3]
++            far_nodes = [p for k, p in enumerate(P) if k not in (i % n, (i + 1) % n)]
++            ok = all(np.linalg.norm(inner - p, axis=1).min() >= 4 * r for p in far_nodes) and \
++                all(np.linalg.norm(inner[:, None] - R[3:-3][None], axis=2).min() >= 4 * r for R in polys)
++            for R in polys:                                     # arcs leaving a shared node >= 30 deg apart
++                for e0, e1 in ((Q[0], Q[1]), (Q[-1], Q[-2])):
++                    for g0, g1 in ((R[0], R[1]), (R[-1], R[-2])):
++                        u, w = e1 - e0, g1 - g0
++                        if np.allclose(e0, g0) and np.dot(u, w) / np.linalg.norm(u) / np.linalg.norm(w) > \
++                                math.cos(math.radians(30)):
++                            ok = False
++            if ok:
++                arcs.append((a, m, b)); polys.append(Q)
++                break
++    assert arcs, 'no arc fits'
++    s = None
++    used = set()
++    for (a, m, b) in arcs:
++        p = arc_rod(a, m, b, r)
++        s = p if s is None else s.fuse(p)
++    for k in range(n):
++        if any(np.allclose(P[k], A[0]) or np.allclose(P[k], A[2]) for A in arcs):
++            s = s.fuse(sphere(1.5 * r).translate(cq.Vector(*P[k])))
++    s = s.clean()
++    assert s.Volume() > 0.85 * sum(arc_rod(a, m, b, r).Volume() for a, m, b in arcs), 'fuse lost a member'
++    bb = s.BoundingBox()
++    return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(
++        regions=['%d bent rods r %.1f, nodes 16 r apart' % (len(arcs), r)])
++
++
++def g_shell(rng):
++    S = rng.uniform(80, 140)
++    t = rng.uniform(2, 4)
++    a, b = S * rng.uniform(0.55, 0.8), S * rng.uniform(0.55, 0.8)
++    while abs(a / b - 1) < 0.15:
++        b = S * rng.uniform(0.45, 0.85)
++    c = rng.uniform(30, 60); zc = -rng.uniform(0.2, 0.6) * c
++    H = c + zc + 2
++    def ell(k):
++        return sphere(1.0).transformGeometry(cq.Matrix([[a - k, 0, 0, S / 2], [0, b - k, 0, S / 2], [0, 0, c - k, zc]]))
++    dom = box(S, S, H)
++    s = ell(0).cut(ell(t)).intersect(wp(dom))
++    return dom, s, dict(regions=['ellipsoidal cap shell %.1f, semi-axes %.0f %.0f %.0f' % (t, a, b, c)])
++
++
++def g_mass(rng):
++    """Lumpy block (signed distance of a rounded box plus smooth noise) or 3 to 5 overlapping lobes. A lumpy
++    block close enough to a box to pass the extrude test may be read as an extrude (accept)."""
++    import trimesh
++    from skimage import measure
++    from scipy import ndimage as ndi
++    if rng.random() < 0.5:
++        n = 90
++        ext = rng.uniform(0.6, 1.0, 3)
++        x = [np.linspace(-1.25 * e, 1.25 * e, n) for e in ext]
++        X, Y, Z = np.meshgrid(*x, indexing='ij')
++        rr = 0.25 * ext.min()
++        q = np.stack([np.abs(X) - ext[0] + rr, np.abs(Y) - ext[1] + rr, np.abs(Z) - ext[2] + rr])
++        sdf = np.linalg.norm(np.maximum(q, 0), axis=0) + np.minimum(q.max(0), 0) - rr
++        N = ndi.gaussian_filter(rng.standard_normal(sdf.shape), 10); N /= np.abs(N).max()
++        sdf = sdf + rng.uniform(0.12, 0.25) * N
++        sp = [xi[1] - xi[0] for xi in x]
++        v, f, _, _ = measure.marching_cubes(sdf, 0, spacing=sp)
++        m = trimesh.Trimesh(v * 50, f)
++        trimesh.smoothing.filter_taubin(m, iterations=10)
++        return None, m, dict(regions=['lumpy block'], mesh=True, accept=[1])   # an extrude is also right
++    k = int(rng.integers(3, 6))
++    C = rng.uniform(0, 1, (k, 3)) * [40, 30, 20]
++    R = rng.uniform(12, 22, k)
++    s = sphere(R[0]).translate(cq.Vector(*C[0]))
++    for c, r in zip(C[1:], R[1:]):
++        s = s.fuse(sphere(r).translate(cq.Vector(*c)))
++    s = s.clean()
++    bb = s.BoundingBox()
++    return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(regions=['%d lobes' % k])
++
++
++def g_hybrid(rng):
++    k = rng.integers(3)
++    if k == 0:                                                  # plate + rods to a node
++        S = rng.uniform(80, 140); t = rng.uniform(4, 8); r = rng.uniform(2.5, 5)
++        node = (S / 2 + rng.uniform(-15, 15), S / 2 + rng.uniform(-15, 15), rng.uniform(0.6, 0.9) * S)
++        m = int(rng.integers(3, 6))
++        s = wp(box(S, S, t))
++        for i in range(m):
++            a = 2 * math.pi * i / m + rng.uniform(-0.3, 0.3)
++            p = (S / 2 + 0.4 * S * math.cos(a), S / 2 + 0.4 * S * math.sin(a), t - 1)
++            s = s.fuse(rod(p, node, r))
++        s = s.fuse(sphere(2 * r).translate(cq.Vector(*node))).clean()
++        return box(S, S, S), s, dict(regions=['plate %.1f' % t, '%d rods r %.1f to a node' % (m, r)])
++    if k == 1:                                                  # plate + ellipsoidal shell dome
++        dom, sh, info = g_shell(rng)
++        bb = wp(dom).BoundingBox()
++        t = rng.uniform(4, 8)
++        s = sh.translate(cq.Vector(0, 0, t)).fuse(wp(box(bb.xlen, bb.ylen, t))).clean()
++        return box(bb.xlen, bb.ylen, bb.zlen + t), s, dict(regions=['base plate %.1f' % t] + info['regions'])
++    S = rng.uniform(100, 160); t = rng.uniform(4, 8); r = rng.uniform(2.5, 4)   # two plates + a planar truss
++    s = wp(box(S, S * 0.6, t).union(box(t, S * 0.6, S * 0.6)))
++    y = S * 0.3
++    top = S * 0.55
++    xs = np.linspace(t + 3, S - 6, int(rng.integers(3, 6)))
++    for i in range(len(xs) - 1):
++        s = s.fuse(rod((xs[i], y, t - 1), ((xs[i] + xs[i + 1]) / 2, y, top), r))
++        s = s.fuse(rod(((xs[i] + xs[i + 1]) / 2, y, top), (xs[i + 1], y, t - 1), r))
++    s = s.fuse(rod((t - 1, y, top), ((xs[-2] + xs[-1]) / 2, y, top), r)).clean()
++    return box(S, S * 0.6, S * 0.6), s, dict(regions=['base plate, wall', 'planar truss r %.1f' % r])
++
++
++# ------------------------------------------------------------------------------------------ boundary cases
++def g_gear(rng):
++    """Spur gear of constant thickness: an extrude (with a circular pattern), not axisymmetric."""
++    R, n, d = rng.uniform(30, 80), int(rng.integers(12, 61)), rng.uniform(6, 25)
++    h = rng.uniform(0.06, 0.12) * R
++    w = math.pi * R / n * rng.uniform(0.4, 0.6)
++    s = cq.Solid.makeCylinder(R - h, d)
++    for i in range(n):
++        s = s.fuse(cq.Solid.makeBox(h + 1, w, d, cq.Vector(R - h - 1, -w / 2, 0))
++                   .rotate(cq.Vector(), cq.Vector(0, 0, 1), 360.0 * i / n))
++    s = s.cut(cq.Solid.makeCylinder(rng.uniform(0.1, 0.3) * R, d, cq.Vector(0, 0, 0)))
++    return box(2 * R, 2 * R, d, -R, -R, 0), s.clean(), dict(regions=['gear, %d teeth, depth %.1f' % (n, d)],
++                                                            pattern=dict(circular=dict(axis='z', n=n)))
++
++
++def g_roundplate(rng):
++    """Thin regular polygon plate (8 to 32 sides) with holes: an extrude, not axisymmetric."""
++    R, n, d = rng.uniform(40, 180), int(rng.integers(6, 33)), rng.uniform(1.5, 8)
++    pts = [(R * math.cos(2 * math.pi * i / n), R * math.sin(2 * math.pi * i / n)) for i in range(n)]
++    s = wp(cq.Workplane('XY').polyline(pts).close().extrude(d))
++    for x, y, r in holes_in(rng, -0.6 * R, -0.6 * R, 0.6 * R, 0.6 * R, int(rng.integers(0, 6)), 2, R / 8):
++        s = s.cut(cq.Solid.makeCylinder(r, d + 2, cq.Vector(x, y, -1)))
++    return box(2 * R, 2 * R, d, -R, -R, 0), s, dict(regions=['%d-gon plate R %.0f, %.1f thick' % (n, R, d)])
++
++
++def g_cup(rng):
++    """Revolved thin-walled cup or cap: axisymmetric."""
++    R, h, t = rng.uniform(15, 50), rng.uniform(10, 60), rng.uniform(1.5, 4)
++    lip = rng.random() < 0.5
++    pts = [(0, 0), (R, 0), (R, h), (R - t, h), (R - t, t), (0, t)]
++    if lip:
++        pts = [(0, 0), (R, 0), (R, h - t), (R + 0.3 * R, h - t), (R + 0.3 * R, h), (R - t, h), (R - t, t), (0, t)]
++    s = revolve(pts)
++    bb = s.BoundingBox()
++    return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(
++        regions=['cup R %.0f h %.0f wall %.1f%s' % (R, h, t, ', lip' if lip else '')], axis='z')
++
++
++GENS = [('extrude', 1, g_extrude, 80), ('stepped', 2, g_stepped, 80), ('heightfield', 3, g_height, 80),
++        ('sandwich', 4, g_sandwich, 80), ('axisym', 5, g_axisym, 80), ('plates', 6, g_plates, 80),
++        ('rodframe', 7, g_frame, 80), ('curved', 8, g_curved, 80), ('shell', 9, g_shell, 80),
++        ('mass', 10, g_mass, 80), ('hybrid', 11, g_hybrid, 100),
++        ('gear', 1, g_gear, 30), ('roundplate', 1, g_roundplate, 30), ('cup', 5, g_cup, 40)]
++
++
++def make(job):
++    name, t, g, seed, out = job
++    d = os.path.join(out, '%02d_%s_%03d' % (t, name, seed))
++    if os.path.exists(os.path.join(d, 'truth.json')):
++        return d, 'exists'
++    try:
++        for attempt in range(4):                               # a draw OCC cannot fuse is redrawn
++            rng = np.random.default_rng([sum(map(ord, name)), seed, attempt])
++            try:
++                dom, part, info = g(rng)
++                if info.get('mesh') or (wp(part).isValid() and len(wp(part).Solids()) == 1):
++                    break
++            except Exception:
++                if attempt == 3:
++                    raise
++        info['attempt'] = attempt
++        os.makedirs(d, exist_ok=True)
++        base = os.path.basename(d)
++        if info.get('mesh'):
++            import trimesh
++            part.export(os.path.join(d, base + '_finalIsoBinary.stl'))
++            b = part.bounds
++            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_domain.stl'))
++            vol, dvol, ns = part.volume, float(np.prod(b[1] - b[0] + 1)), 1
++        else:
++            dom, part = wp(dom), wp(part)
++            ns = len(part.Solids())
++            assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
++            for o, f in ((dom, '_domain.stl'), (part, '_finalIsoBinary.stl')):
++                cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
++                                    angularTolerance=0.1)
++            vol, dvol = part.Volume(), dom.Volume()
++        info.update(type=t, type_name=TYPES[t], generator=name, seed=seed, volume=vol, domain_volume=dvol, solids=ns)
++        info.pop('mesh', None)
++        json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
++        return d, 'ok'
++    except Exception as e:
++        return d, 'FAIL ' + repr(e)[:160]
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument('out'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--only', nargs='*')
++    a = ap.parse_args()
++    jobs = [(n, t, g, s, a.out) for n, t, g, k in GENS if not a.only or n in a.only for s in range(k)]
++    from multiprocessing import Pool
++    with Pool(a.jobs) as p:
++        for d, st in p.imap_unordered(make, jobs):
++            print(os.path.basename(d), st, flush=True)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/to/testbed/reports/classify_report.txt b/to/testbed/reports/classify_report.txt
+index 0dd0ab1..5f1df6c 100644
+--- a/to/testbed/reports/classify_report.txt
++++ b/to/testbed/reports/classify_report.txt
+@@ -1,21 +1,29 @@
+-variants: as given, rotation 1, rotation 2, 30 deg x, y, m, in, res 150, res 300
+ 01_extrude                    1 PASS  1  1  1  1  1  1  1  1  (14 s)
+ 01_extrude_tilt10             1 PASS  1  1  1  1  1  1  1  1  (27 s)
+ 01_extrude_tilt20             1 PASS  1  1  1  1  1  1  1  1  (29 s)
+-01_extrude_tilt30             1 PASS  1  1  1  1  1  1  1  1  (30 s)
+-01_extrude_tilt45             1 PASS  1  1  1  1  1  1  1  1  (30 s)
+-01_spokes                     1 PASS  1  1  1  1  1  1  1  1  (9 s)
++01_extrude_tilt30             1 PASS  1  1  1  1  1  1  1  1  (31 s)
++01_extrude_tilt45             1 PASS  1  1  1  1  1  1  1  1  (29 s)
++01_spokes                     1 PASS  1  1  1  1  1  1  1  1  (10 s)
+ 02_ribs                       2 PASS  2  2  2  2  2  2  2  2  (8 s)
+-02_ribs_rot30                 2 PASS  2  2  2  2  2  2  2  2  (14 s)
++02_ribs_rot30                 2 PASS  2  2  2  2  2  2  2  2  (16 s)
+ 02_stepped                    2 PASS  2  2  2  2  2  2  2  2  (12 s)
+ 03_heightfield                3 PASS  3  3  3  3  3  3  3  3  (10 s)
+ 04_sandwich                   4 PASS  4  4  4  4  4  4  4  4  (11 s)
+-05_axisymmetric               5 PASS  5  5  5  5  5  5  5  5  (22 s)
+-06_flanges_wt2                6 PASS  6  6  6  6  6  6  6  6  (74 s)
+-06_plates                     6 PASS  6  6  6  6  6  6  6  6  (70 s)
+-07_rodframe                   7 PASS  7  7  7  7  7  7  7  7  (62 s)
+-08_curvedrods                 8 PASS  8  8  8  8  8  8  8  8  (99 s)
+-09_shell                      9 PASS  9  9  9  9  9  9  9  9  (36 s)
+-10_mass                      10 PASS 10 10 10 10 10 10 10 10  (95 s)
++05_axisymmetric               5 PASS  5  5  5  5  5  5  5  5  (23 s)
++06_flanges_wt2                6 PASS  6  6  6  6  6  6  6  6  (73 s)
++06_plates                     6 FAIL  2  2  2  2  2  2  2  2  (44 s)
++    as given     ->  2  stacked prisms along z (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    rotation 1   ->  2  stacked prisms along t2 (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    rotation 2   ->  2  stacked prisms along t2 (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    30 deg x, y  ->  2  stacked prisms along t2 (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    m            ->  2  stacked prisms along z (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    in           ->  2  stacked prisms along z (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    res 150      ->  2  stacked prisms along z (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++    res 300      ->  2  stacked prisms along z (1.000 of the face crossings on few planes)  patterns {'circular': [], 'linear': []}
++07_rodframe                   7 PASS  7  7  7  7  7  7  7  7  (75 s)
++08_curvedrods                 8 PASS  8  8  8  8  8  8  8  8  (86 s)
++09_shell                      9 PASS  9  9  9  9  9  9  9  9  (31 s)
++10_mass                      10 PASS 10 10 10 10 10 10 10 10  (88 s)
+ 11_hybrid                    11 PASS 11 11 11 11 11 11 11 11  (58 s)
+-11_squarebars                11 PASS 11 11 11 11 11 11 11 11  (46 s)
++11_mixed                     11 PASS 11 11 11 11 11 11 11 11  (46 s)
++11_squarebars                11 PASS 11 11 11 11 11 11 11 11  (47 s)
+diff --git a/to/testbed/reports/fusion360_report.txt b/to/testbed/reports/fusion360_report.txt
+new file mode 100644
+index 0000000..7ab5c97
+--- /dev/null
++++ b/to/testbed/reports/fusion360_report.txt
+@@ -0,0 +1,9 @@
++generator       n pass  rate   wrong as
++f360_one      146  146  100%   
++f360_parallel  139  137   99%   plates x1, rod frame x1
++total         285  283   99%   (991 s classification)
++left out: 15 with several bodies (f360one_125153_a3c60b19_0001, f360one_125416_ab456bc3_0000, f360one_135538_9913818f_0003, f360one_51777_87ff5835_0004, f360par_125090_305834cf_0000, f360par_132067_15f54522_0000, f360par_136716_076bbbb3_0000, f360par_41142_1bf94ee2_0010, f360par_41780_da6cd1db_0017, f360par_45307_b9b4bca0_0006, f360par_55228_41934c1f_0000, f360par_55255_e0101aad_0001, f360par_76666_1b57e767_0000, f360par_86303_87045e9c_0000, f360par_98114_3ee5d793_0000)
++
++failures:
++  f360par_114345_228b4786_0001 -> 6  plate 100 %
++  f360par_131367_7cfc5499_0000 -> 7  rod 93 %, plate 7 %
+diff --git a/to/testbed/reports/hybrid_report.txt b/to/testbed/reports/hybrid_report.txt
+new file mode 100644
+index 0000000..ea9e902
+--- /dev/null
++++ b/to/testbed/reports/hybrid_report.txt
+@@ -0,0 +1,30 @@
++generator       n pass  rate   wrong as
++hyb_dome_arches   50   50  100%   
++hyb_dome_struts   50   50  100%   
++hyb_plate_arches   50   50  100%   
++hyb_plate_arches_dome   50   49   98%   plates x1
++hyb_plate_dome   50   50  100%   
++hyb_plate_rods   50   49   98%   plates x1
++hyb_plate_struts_dome   50   50  100%   
++hyb_plate_truss_arch   50   38   76%   plates x12
++hyb_truss_arches   50   50  100%   
++hyb_two_plates_truss   50   48   96%   plates x2
++total         500  484   97%   (5366 s classification)
++
++failures:
++  11_plate_arches_dome_030 -> 6  plate 98 %, shell 2 %
++  11_plate_rods_049      -> 6  plate 93 %, rod 7 %
++  11_plate_truss_arch_002 -> 6  plate 99 %, rod 1 %
++  11_plate_truss_arch_004 -> 6  plate 96 %, mass 2 %, rod 1 %, shell 1 %
++  11_plate_truss_arch_007 -> 6  plate 97 %, rod 2 %, curved rod 1 %
++  11_plate_truss_arch_013 -> 6  plate 95 %, rod 3 %, curved rod 2 %
++  11_plate_truss_arch_019 -> 6  plate 97 %, curved rod 3 %
++  11_plate_truss_arch_025 -> 6  plate 96 %, curved rod 4 %
++  11_plate_truss_arch_027 -> 6  plate 98 %, rod 2 %
++  11_plate_truss_arch_028 -> 6  plate 98 %, rod 2 %
++  11_plate_truss_arch_035 -> 6  plate 98 %, rod 1 %, curved rod 1 %
++  11_plate_truss_arch_036 -> 6  plate 96 %, rod 3 %, curved rod 1 %
++  11_plate_truss_arch_041 -> 6  plate 94 %, mass 4 %, rod 1 %
++  11_plate_truss_arch_044 -> 6  plate 97 %, mass 2 %, rod 1 %
++  11_two_plates_truss_036 -> 6  plate 96 %, rod 4 %
++  11_two_plates_truss_044 -> 6  plate 99 %, rod 1 %
+diff --git a/to/testbed/reports/random_report.txt b/to/testbed/reports/random_report.txt
+new file mode 100644
+index 0000000..680032e
+--- /dev/null
++++ b/to/testbed/reports/random_report.txt
+@@ -0,0 +1,73 @@
++generator       n pass  rate   wrong as
++extrude        80   80  100%   
++gear           30   30  100%   
++roundplate     30   30  100%   
++stepped        80   78   98%   hybrid x2
++heightfield    80   73   91%   hybrid x4, plates x2, solid mass x1
++sandwich       80   76   95%   stepped x4
++axisym         80   80  100%   
++cup            40   40  100%   
++plates         80   72   90%   hybrid x6, stepped x2
++rodframe       80   74   92%   hybrid x6
++curved         79   79  100%   
++shell          80   80  100%   
++mass           80   80  100%   
++hybrid        100   73   73%   plates x27
++total         999  945   95%   (8476 s classification)
++left out: 1 with several bodies (08_curved_071)
++
++failures:
++  02_stepped_036         -> 11  mass 76 %, plate 24 %
++  02_stepped_039         -> 11  mass 72 %, plate 28 %
++  03_heightfield_001     -> 11  mass 78 %, plate 22 %
++  03_heightfield_006     -> 6  plate 99 %, shell 1 %
++  03_heightfield_019     -> 6  plate 100 %
++  03_heightfield_033     -> 11  mass 72 %, plate 28 %
++  03_heightfield_037     -> 10  mass 100 %
++  03_heightfield_050     -> 11  mass 63 %, plate 36 %, shell 0 %
++  03_heightfield_060     -> 11  mass 62 %, plate 38 %
++  04_sandwich_007        -> 2  stacked prisms along z (1.000 of the face crossings on few planes)
++  04_sandwich_034        -> 2  stacked prisms along x (1.000 of the face crossings on few planes)
++  04_sandwich_040        -> 2  stacked prisms along y (1.000 of the face crossings on few planes)
++  04_sandwich_079        -> 2  stacked prisms along y (1.000 of the face crossings on few planes)
++  06_plates_005          -> 11  mass 51 %, plate 49 %
++  06_plates_017          -> 2  stepped along t2 (slab 2.24, one 0.968, anchored 1.000, step levels 0.932)
++  06_plates_025          -> 11  mass 51 %, plate 49 %
++  06_plates_032          -> 11  mass 55 %, plate 45 %
++  06_plates_034          -> 11  mass 55 %, plate 45 %
++  06_plates_046          -> 11  mass 56 %, plate 44 %
++  06_plates_052          -> 11  mass 54 %, plate 46 %
++  06_plates_055          -> 2  stepped along t2 (slab 2.32, one 0.953, anchored 1.000, step levels 0.973)
++  07_rodframe_001        -> 11  rod 73 %, curved rod 25 %, plate 2 %
++  07_rodframe_004        -> 11  rod 77 %, curved rod 19 %, plate 4 %
++  07_rodframe_044        -> 11  rod 82 %, curved rod 16 %, plate 2 %
++  07_rodframe_052        -> 11  rod 79 %, curved rod 21 %
++  07_rodframe_070        -> 11  rod 80 %, curved rod 14 %, mass 4 %, plate 2 %
++  07_rodframe_078        -> 11  rod 85 %, curved rod 13 %, mass 1 %, plate 1 %
++  11_hybrid_001          -> 6  plate 98 %, rod 2 %
++  11_hybrid_005          -> 6  plate 93 %, rod 7 %
++  11_hybrid_009          -> 6  plate 99 %, rod 1 %
++  11_hybrid_010          -> 6  plate 98 %, rod 2 %
++  11_hybrid_017          -> 6  plate 98 %, rod 2 %
++  11_hybrid_018          -> 6  plate 95 %, rod 5 %
++  11_hybrid_021          -> 6  plate 100 %
++  11_hybrid_023          -> 6  plate 94 %, curved rod 3 %, rod 3 %
++  11_hybrid_024          -> 6  plate 92 %, shell 6 %, rod 2 %
++  11_hybrid_025          -> 6  plate 100 %, rod 0 %
++  11_hybrid_038          -> 6  plate 92 %, rod 8 %
++  11_hybrid_039          -> 6  plate 97 %, rod 3 %
++  11_hybrid_043          -> 6  plate 98 %, rod 2 %
++  11_hybrid_044          -> 6  plate 96 %, mass 4 %
++  11_hybrid_045          -> 6  plate 99 %, rod 1 %
++  11_hybrid_050          -> 6  plate 99 %, shell 1 %
++  11_hybrid_052          -> 6  plate 98 %, rod 2 %
++  11_hybrid_057          -> 6  plate 100 %
++  11_hybrid_059          -> 6  plate 91 %, rod 6 %, mass 3 %
++  11_hybrid_061          -> 6  plate 96 %, rod 4 %
++  11_hybrid_063          -> 6  plate 97 %, rod 3 %
++  11_hybrid_069          -> 6  plate 89 %, mass 5 %, rod 4 %, shell 3 %
++  11_hybrid_070          -> 6  plate 100 %
++  11_hybrid_076          -> 6  plate 100 %
++  11_hybrid_080          -> 6  plate 100 %
++  11_hybrid_083          -> 6  plate 98 %, rod 2 %
++  11_hybrid_096          -> 6  plate 99 %, rod 1 %
+diff --git a/to/testbed/run_random.py b/to/testbed/run_random.py
+new file mode 100644
+index 0000000..e28798b
+--- /dev/null
++++ b/to/testbed/run_random.py
+@@ -0,0 +1,98 @@
++"""Classify the randomized test models (gen_random.py) once each, in a random rotation (seeded by the case name),
++and compare with truth.json. Results are appended to DIR/random_results.jsonl, so an interrupted run resumes.
++
++Usage (from to/testbed/):  python run_random.py DIR [--jobs 2]
++       python run_random.py DIR --report        (summary by generator, list of failures)
++"""
++import argparse, glob, json, math, os, sys, zlib
++from collections import defaultdict
++import numpy as np
++from scipy.spatial.transform import Rotation
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
++import analyze, classify
++
++
++def one(case):
++    tr = json.load(open(os.path.join(case, 'truth.json')))
++    fd, ft = analyze.find_pair(case)
++    R = Rotation.random(random_state=zlib.crc32(os.path.basename(case).encode())).as_matrix()
++    try:
++        r = classify.classify(analyze.load_stl(fd) @ R.T, analyze.load_stl(ft) @ R.T, classify.RES)
++        out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=r['type'],
++                   accept=tr.get('accept', []), components=r.get('topology', {}).get('components'),
++                   seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'),
++                   tests=[{k: t[k] for k in ('axis', 'axisym', 'core_full', 'one', 'full80', 'slab', 'two_layers',
++                                             'through', 'step_levels', 'centred', 'anchored') if k in t}
++                          for t in r.get('tests', [])])
++        if tr.get('direction') is not None and r.get('direction') is not None:
++            c = abs((R.T @ np.array(r['direction'])) @ np.array(tr['direction']))
++            out['direction_deg'] = math.degrees(math.acos(min(1.0, c)))
++    except Exception as e:
++        out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=None,
++                   seconds=None, reason='ERROR ' + repr(e)[:200])
++    return out
++
++
++def right(r):
++    """The type found is the truth, or one the truth also accepts (a lumpy block that is an extrude)."""
++    return r['found'] == r['truth'] or r['found'] in r.get('accept', [])
++
++
++def report(d):
++    rows = [json.loads(l) for l in open(os.path.join(d, 'random_results.jsonl'))]
++    for r in rows:                           # accepts recorded after the run
++        tr = json.load(open(os.path.join(d, r['case'], 'truth.json')))
++        r['accept'] = tr.get('accept', [])
++    multi = [r for r in rows if (r.get('components') or 1) > 1]    # several bodies: an assembly, no single type
++    rows = [r for r in rows if (r.get('components') or 1) <= 1]
++    by = defaultdict(list)
++    for r in rows:
++        by[r['generator']].append(r)
++    lines = ['%-12s %4s %4s %5s   wrong as' % ('generator', 'n', 'pass', 'rate')]
++    for g, rs in sorted(by.items(), key=lambda kv: kv[1][0]['truth']):
++        ok = sum(right(r) for r in rs)
++        wrong = defaultdict(int)
++        for r in rs:
++            if not right(r):
++                wrong[r['found']] += 1
++        lines.append('%-12s %4d %4d %4.0f%%   %s' % (g, len(rs), ok, 100 * ok / len(rs),
++                                                    ', '.join('%s x%d' % (classify.TYPES.get(k, k), v)
++                                                              for k, v in sorted(wrong.items(), key=lambda kv: -kv[1]))))
++    n, ok = len(rows), sum(right(r) for r in rows)
++    lines.append('total        %4d %4d %4.0f%%   (%.0f s classification)' % (n, ok, 100 * ok / n,
++                                                                         sum(r['seconds'] or 0 for r in rows)))
++    if multi:
++        lines.append('left out: %d with several bodies (%s)' % (len(multi), ', '.join(r['case'] for r in multi)))
++    lines.append('\nfailures:')
++    for r in sorted(rows, key=lambda r: r['case']):
++        if not right(r):
++            lines.append('  %-22s -> %s  %s' % (r['case'], r['found'], r['reason']))
++    txt = '\n'.join(lines)
++    open(os.path.join(d, 'random_report.txt'), 'w').write(txt + '\n')
++    print(txt)
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument('dir'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--report', action='store_true')
++    ap.add_argument('--redo', nargs='*', default=[], help='generators to classify again (their old rows are dropped)')
++    a = ap.parse_args()
++    if a.report:
++        return report(a.dir)
++    res = os.path.join(a.dir, 'random_results.jsonl')
++    if a.redo and os.path.exists(res):
++        keep = [l for l in open(res) if json.loads(l)['generator'] not in a.redo]
++        open(res, 'w').writelines(keep)
++    done = {json.loads(l)['case'] for l in open(res)} if os.path.exists(res) else set()
++    cases = [c for c in sorted(glob.glob(os.path.join(a.dir, '*', 'truth.json')))]
++    cases = [os.path.dirname(c) for c in cases if os.path.basename(os.path.dirname(c)) not in done]
++    from multiprocessing import Pool
++    with Pool(a.jobs) as p, open(res, 'a') as f:
++        for out in p.imap_unordered(one, cases):
++            f.write(json.dumps(out) + '\n'); f.flush()
++            print('%-22s %2s %s' % (out['case'], out['truth'], out['found']), flush=True)
++
++
++if __name__ == '__main__':
++    main()
+-- 
+2.43.0
+

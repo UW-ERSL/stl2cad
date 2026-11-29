@@ -1,0 +1,14 @@
+{
+ "regions": [
+  "top plate",
+  "wall x",
+  "wall y",
+  "diagonal plate"
+ ],
+ "t": 5.0,
+ "type": 6,
+ "type_name": "plates",
+ "volume": 200479.1395337803,
+ "domain_volume": 999999.9999999999,
+ "solids": 1
+}
