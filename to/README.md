@@ -270,8 +270,13 @@ along its axis, a revolved or radial cut bordering the outside, a stack of prism
 inward (a counterbore, not a hole into a wider cavity: a closed sandwich is not a block minus its core). Extrude and
 stepped routes also need at most 3 % of the part's area on faces whose normal is neither parallel nor perpendicular
 to a frame axis (`off_axis`): voxels cannot tell a round rod lying across a wall from a square bar, the mesh can.
-The route with the fewest features is the type (ties: extrude, revolve, stepped); a route of more than 3 features
-competes with the segment stage, whose members (plates, rods, shells) count one feature each, and the fewer wins.
+The route with the fewest features is chosen (ties: extrude, revolve, stepped). Its type follows the slide
+definitions by level planes (`level_planes`, on the mesh): faces exactly normal to the route axis (to 2.5 deg), at
+least 2 voxels wide, on distinct planes; 2 make an extrude, 3 or more make it stepped (a step, pocket or boss along
+the axis adds one; holes and bosses along other axes do not). A route of more than 3 features competes with the
+segment stage, whose members count one feature each, when there are at least 3 members forming a structure (plates
+in two or more orientations, proper rods, or a shell; mass is not a member), and the fewer wins. The 3-member floor
+is a stopgap: a member's own cuts are not counted, so 2 members undercount a rack or a bent bar.
 With no valid route, the TO decision stands. `run_random.py` counts a case as right when the
 type found is the truth, or when it was decided by a route and the truth's type also has a valid route (the route
 found has no more features); the report marks these as `[route: ...]`, and `run_classify.py` marks them `r`.

@@ -45,6 +45,7 @@ EXACT_CF = 0.5      # exact input: at least this share of the area on triangles 
                     # neighbour (CAD tessellations of flat-faced parts 0.8..1; TO isosurfaces <= 0.37)
 
 OFF_TOL = 0.05      # off_axis: |n . axis| within this of 0 or 1 (about 3 deg)
+LEVEL_TOL = 0.001    # level_planes: a level face is normal to the axis to |n . axis| > 1 - this (2.5 deg)
 OFF_MAX = 0.03      # extrude, stepped: at most this share of the area on faces off every frame axis
 
 ORDER = {1: 0, 5: 1, 2: 2}
@@ -149,7 +150,8 @@ def nested(S, lo, hi):
 
 
 def prism_axis(C, R, cut, dirs=(), ctx=None):
-    """Voxels by which the best single feature misses the leftover region C, or None when no feature fits: a prism
+    """(voxels by which the best single feature misses the leftover region C, its crop axis: the prism's axis or
+    the axis of a revolved feature; None along a radius), or None when no feature fits: a prism
     along a frame axis clipped by the model (a cut is C = (the box over its projection along the axis) & model, a
     boss C = that box minus the model, to SIMPLE), else along one of dirs (prism_dir; 'rev<axis>': revolved_about).
     C and R (the model) are cropped to C's bounding box."""
@@ -160,15 +162,16 @@ def prism_axis(C, R, cut, dirs=(), ctx=None):
         ref = (box & R) if cut else (box & ~R)
         if n >= SIMPLE * ref.sum() and thin(ref & ~C) and (not cut or ctx is None or any(ends_open(C, ctx, a))):
             e = int(ref.sum()) - n
-            best = e if best is None else min(best, e)
+            if best is None or e < best[0]:
+                best = (e, a)
     if best is not None:
         return best
     if cut and ctx is not None and not touches_outside(C, ctx):
         return None
     for d in dirs:
         e = revolved_about(C, R, cut, int(d[3])) if isinstance(d, str) else prism_dir(C, R, cut, d)
-        if e is not None:
-            best = e if best is None else min(best, e)
+        if e is not None and (best is None or e < best[0]):
+            best = (e, int(d[3]) if isinstance(d, str) else None)
     return best
 
 
@@ -184,7 +187,7 @@ def stacked(C, R, cut, ctx=None):
             if not Ca[..., z0].any():
                 continue
             e = prism_axis(Ca[..., z0:z1], Ra[..., z0:z1], cut)
-            n, err = (n + 1, err + e) if e is not None else (STACK_MAX + 1, err)
+            n, err = (n + 1, err + e[0]) if e is not None else (STACK_MAX + 1, err)
             S.append(Ca[..., z0])
             if n > STACK_MAX:
                 break
@@ -193,18 +196,19 @@ def stacked(C, R, cut, ctx=None):
         if cut and ctx is not None and not nested(S, *ends_open(C, ctx, a)):
             continue
         if best is None or n < best[0]:
-            best = (n, err)
+            best = (n, err, a)
     return best
 
 
 def leftovers(M, model, cut, skins, dirs=None):
     """Simple features in the leftover mask M (model & ~part: cuts; part & ~model: bosses): (count, dropped voxels,
-    misfit, ok, boss volume). skins: drop regions thinner than two voxels first (revolve: ring rasterization);
+    misfit, ok, boss volume, partial: features along the route axis, crop axis 2, that do not run its whole
+    extent, each adding a level plane). skins: drop regions thinner than two voxels first (revolve: ring rasterization);
     dropped counts those and regions under MIN_VOX, misfit the voxels by which the features miss their regions."""
     M2 = ndi.binary_opening(M, np.ones((2, 2, 2), bool)) if skins else M
     dropped = int(M.sum() - M2.sum())
     lab, n = ndi.label(M2, np.ones((3, 3, 3)))
-    count, vol, misfit = 0, 0, 0
+    count, vol, misfit, partial = 0, 0, 0, 0
     for k, sl in enumerate(ndi.find_objects(lab), 1):
         C = lab[sl] == k
         if C.sum() < MIN_VOX:
@@ -212,16 +216,18 @@ def leftovers(M, model, cut, skins, dirs=None):
             continue
         vol += int(C.sum())
         e = prism_axis(C, model[sl], cut, tuple(dirs(sl, C)) if dirs else (), (model, sl))
-        if e is not None:
-            count += 1
-            misfit += e
-            continue
-        k = stacked(C, model[sl], cut, (model, sl))   # touching features (a face pocket and an end step)
-        if k is None:
-            return count, dropped, misfit, False, vol
-        count += k[0]
-        misfit += k[1]
-    return count, dropped, misfit, True, vol
+        if e is None:
+            e = stacked(C, model[sl], cut, (model, sl))   # touching features (a face pocket and an end step)
+            if e is None:
+                return count, dropped, misfit, False, vol, partial
+            nf, e = e[0], (e[1], e[2])
+        else:
+            nf = 1
+        count += nf
+        misfit += e[0]
+        if e[1] == 2 and C.shape[2] < model.shape[2]:     # along the route axis, not over its whole extent:
+            partial += nf                                 # a step (a pocket, a boss) adds a level plane
+    return count, dropped, misfit, True, vol, partial
 
 
 def runs(W):
@@ -236,13 +242,14 @@ def runs(W):
 
 
 def finish(kind, ax, base_feats, model, W, nV, why, skins=False, dirs=None):
-    c1, d1, m1, ok1, v1 = leftovers(W & ~model, model, False, skins, dirs)
-    c2, d2, m2, ok2, _ = leftovers(model & ~W, model, True, skins, dirs)
+    c1, d1, m1, ok1, v1, p1 = leftovers(W & ~model, model, False, skins, dirs)
+    c2, d2, m2, ok2, _, p2 = leftovers(model & ~W, model, True, skins, dirs)
     surf = max(int((W & ~ndi.binary_erosion(W)).sum()), 1)
     drop, mis = (d1 + d2) / surf, (m1 + m2) / max(nV, 1)
     ok = ok1 and ok2 and drop <= SKIN_TOL and mis <= REC_TOL and v1 <= BOSS_MAX * nV
     n = base_feats + c1 + c2
-    return dict(type=kind, axis=ax, features=n, bosses=c1, cuts=c2, base=base_feats, skins=round(drop, 4),
+    return dict(type=kind, axis=ax, features=n, bosses=c1, cuts=c2, base=base_feats, partial=p1 + p2,
+                skins=round(drop, 4),
                 dropped=round(mis + (d1 + d2) / max(nV, 1), 4),
                 ok=bool(ok and n <= MAX_FEAT), note=why)
 
@@ -356,6 +363,41 @@ def pick(rs, tris=None):
     return min(ok, key=lambda r: (r['features'], ORDER[r['type']]))
 
 
+def level_planes(tris, ax, h):
+    """Distinct planes normal to frame axis ax that carry faces of the part (normal to the axis to LEVEL_TOL: a facet of a coarsely tessellated cylinder within
+    OFF_TOL is not a level face), at
+    least (2 h)^2 of area and 2 h of mean width (area / span) each, planes within h merged: 2 for an extrude, 3 or more for a stepped part (a step, a
+    pocket or a boss along the axis adds one, however its route fits it)."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    a = np.linalg.norm(n, axis=1)
+    ok = a > 0
+    n, a, c = n[ok] / a[ok, None], a[ok] / 2, tris[ok].mean(1)
+    m = np.abs(n[:, ax]) > 1 - LEVEL_TOL
+    if not m.any():
+        return 0
+    z, w, q = c[m, ax], a[m], np.delete(c[m], ax, axis=1)
+    o = np.argsort(z)
+    z, w, q = z[o], w[o], q[o]
+    cut = np.flatnonzero(np.diff(z) > h) + 1                 # clusters of face positions along the axis
+    k = 0
+    for wg, qg in zip(np.split(w, cut), np.split(q, cut)):
+        A = wg.sum()
+        if A < (2 * h) ** 2:
+            continue
+        span = float(np.ptp(qg, axis=0).max()) if len(qg) > 1 else 0.0
+        if A / max(span, h) >= 2 * h:                        # a face, not the facet strip along a cylinder's
+            k += 1                                           # top or bottom line (a side hole, a side boss)
+    return k
+
+
+def route_type(r):
+    """Type of a route by its level planes along the route axis (slide definitions): an extrude has two; with
+    three or more (r['levels'], from level_planes on the mesh) an extrude route is stepped."""
+    return 2 if r['type'] == 1 and r.get('levels', 2) >= 3 else r['type']
+
+
 def describe(r):
-    return '%s along %s: %d feature(s) (%d base, %d boss(es), %d cut(s)), %s' % (
-        NAMES[r['type']], 'xyz'[r['axis']], r['features'], r['base'], r['bosses'], r['cuts'], r['note'])
+    return '%s along %s: %d feature(s) (%d base, %d boss(es), %d cut(s)%s), %s' % (
+        NAMES[r['type']], 'xyz'[r['axis']], r['features'], r['base'], r['bosses'], r['cuts'],
+        ', %d level planes' % r['levels'] if r.get('levels', 2) >= 3 and r['type'] == 1 else '',
+        r['note'])

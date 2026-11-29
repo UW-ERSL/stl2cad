@@ -78,6 +78,8 @@ THIN_CELLS = 5          # at least this many voxels across the thinnest side of 
 AXISYM = 0.85
 AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
                         # every axis: 0.72-0.90 on all three)
+MEMBERS_MIN = 3         # exact input: members compete with a route only from this many (stopgap: a member's own
+                        # cuts are not counted, so two members undercount a rack or a bent bar)
 ROUTE_SMALL = 3         # exact input: a route of more features than this competes with the member count
 AXI_PURE = 0.95         # an axisymmetric part under this IoU that is also stacked prisms along its axis, with
                         # a circular pattern about it, is stepped (gear teeth: not revolved); a cup stays 5
@@ -431,6 +433,9 @@ def segments3d(V, D, lo, h, diag, seed=0):
         if el < THICK_ELONG and (flat or el < 1 / ROD_LT):
             s['kind'] = 'plate' if flat else 'rod'                  # (a thick rod: length >= ROD_LT x width)
             s['thick_member'] = True
+            if flat:                                                # a bar's normal: its thinnest direction
+                nv = E[:, 0]
+                s['normal'] = np.round(nv * np.sign(nv[np.argmax(np.abs(nv))]), 3).tolist()
             if s['kind'] == 'rod':
                 s['length'] = round(float(np.sqrt(12) * sd[0] * h), 4)
                 s['straightness'] = 0.0
@@ -489,6 +494,17 @@ def kinked(P, h):
         if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
             return True
     return False
+
+
+def orientations(segs, tol_deg=20):
+    """Number of distinct plate orientations among the plate segments (normals more than tol_deg apart)."""
+    ns = []
+    for s in segs:
+        if s.get('kind') == 'plate' and s.get('normal') and s.get('share', 0) >= FOLD:
+            n = np.array(s['normal'], float)
+            if all(abs(n @ m) < math.cos(math.radians(tol_deg)) for m in ns):
+                ns.append(n)
+    return len(ns)
 
 
 def decide_3d(segs, count=False):
@@ -670,18 +686,24 @@ def classify(dom_tris, to_tris, res=RES):
     if exact and t not in (3, 4):            # exact input: the extrude / stepped / revolve route with the fewest
         axi = [k for k in range(3) if G[k]['axisym'] >= AXISYM]     # features that recreates the part
         rts = routes.exact_routes(V, D, axi)
+        for r_ in rts:
+            r_['levels'] = routes.level_planes(to, r_['axis'], h)
         p = routes.pick(rts, to)
-        if p and p['features'] > ROUTE_SMALL:    # members (plates, rods, shells: one feature each) may be fewer
+        if p and p['features'] > ROUTE_SMALL:    # members (plates in two or more orientations, rods, shells: one
+            #                                    feature each) may be fewer; a single member is itself an extrude
             segs = segments3d(V, D, lo, h, diag)
             t3, why3, share3, nm = decide_3d(segs, count=True)
-            if t3 in (6, 7, 8, 9, 11) and nm < p['features']:
+            proper = sum(1 for s_ in segs if s_.get('kind') in ('rod', 'curved rod') and s_.get('length')
+                         and s_['length'] >= ROD_LT * max(s_.get('thickness') or 0, 1e-9))
+            struct = proper >= 2 or 'shell' in share3 or orientations(segs) >= 2    # rods >= 5 thicknesses long
+            if nm >= MEMBERS_MIN and nm < p['features'] and t3 in (6, 7, 8, 9, 11) and struct:   # mass: no member
                 t, why, share, p = t3, '%s (%d members, fewer than the %d features of %s)' % (
                     why3, nm, p['features'], routes.describe(p)), share3, None
                 gd = None
             else:
                 segs = None
         if p:
-            t, why, gd = p['type'], 'exact input: ' + routes.describe(p), G[p['axis']]
+            t, why, gd = routes.route_type(p), 'exact input: ' + routes.describe(p), G[p['axis']]
     if t == 5:
         pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
     if t is None and segs is None:

@@ -15,7 +15,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-import analyze, classify
+import analyze, classify, routes
 
 VARIANTS = [('as given', None, 1.0, None), ('rotation 1', 'r1', 1.0, None), ('rotation 2', 'r2', 1.0, None),
             ('30 deg x, y', 'xy', 1.0, None), ('m', None, 1e-3, None), ('in', None, 1 / 25.4, None),
@@ -66,7 +66,7 @@ def run(case, truth):
         if truth.get('direction') is not None:
             dok = r['direction'] is not None and \
                 abs((R.T @ np.array(r['direction'])) @ np.array(truth['direction'])) > math.cos(math.radians(2))
-        alt = r['reason'].startswith('exact input') and any(x['ok'] and x['type'] == truth['type']
+        alt = r['reason'].startswith('exact input') and any(x['ok'] and routes.route_type(x) == truth['type']
                                                             for x in r.get('routes') or [])
         row.append((name, r['type'] if dok else -r['type'], r['seconds'], r['reason'], p, R, alt))
     return row

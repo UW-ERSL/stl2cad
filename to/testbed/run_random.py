@@ -10,7 +10,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-import analyze, classify
+import analyze, classify, routes
 
 
 def one(case):
@@ -23,7 +23,8 @@ def one(case):
                    accept=tr.get('accept', []), components=r.get('topology', {}).get('components'),
                    seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'), exact=r.get('exact'),
                    by_route=r['reason'].startswith('exact input'),
-                   routes=[{k: x[k] for k in ('type', 'axis', 'features', 'ok', 'dropped')} for x in r.get('routes') or []],
+                   routes=[dict({k: x[k] for k in ('type', 'axis', 'features', 'ok', 'dropped')}, levels=x.get('levels', 2))
+                           for x in r.get('routes') or []],
                    tests=[{k: t[k] for k in ('axis', 'axisym', 'core_full', 'one', 'full80', 'slab', 'two_layers',
                                              'through', 'step_levels', 'centred', 'anchored') if k in t}
                           for t in r.get('tests', [])])
@@ -43,7 +44,7 @@ def right(r):
     if r['found'] == r['truth'] or r['found'] in r.get('accept', []):
         return True
     rs = r.get('routes') or []
-    return r.get('by_route', False) and any(x['ok'] and x['type'] == r['truth'] for x in rs)
+    return r.get('by_route', False) and any(x['ok'] and routes.route_type(x) == r['truth'] for x in rs)
 
 
 def report(d):
