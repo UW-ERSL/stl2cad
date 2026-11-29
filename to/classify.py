@@ -93,6 +93,7 @@ TWO = 0.6
 ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
 STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
 CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
+KINK_GAP = 3            # kinked(): voxels left out on each side of the cut (the node)
 KINK = 0.33             # ... unless two straight pieces (bend < KINK x CURVE each) explain it: rods meeting at a node
 HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
 HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate with a few thin rods or a planar
@@ -475,13 +476,15 @@ def bend(P, h):
 
 def kinked(P, h):
     """A bent medial path that is two straight pieces: some split along the chord leaves both pieces with
-    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none)."""
+    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none). The cut is
+    scanned in steps of 1 % of the points, and KINK_GAP voxels on each side of it (the node) are left out: a cut a
+    few voxels off the node leaves a hook of the other rod on one piece, which bends it past the limit."""
     c = P.mean(0)
     a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
     t = (P - c) @ a
-    for q in np.linspace(0.2, 0.8, 13):
+    for q in np.linspace(0.1, 0.9, 81):
         cut = np.quantile(t, q)
-        A, B = P[t <= cut], P[t > cut]
+        A, B = P[t <= cut - KINK_GAP * h], P[t > cut + KINK_GAP * h]
         if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
             return True
     return False

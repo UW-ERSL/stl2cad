@@ -103,8 +103,10 @@ def g_stepped(rng):
 
 
 def g_height(rng):
-    """Plate whose thickness varies continuously in x and in y (loft of sections along x, each with a top edge
-    that varies along y), centred or anchored, with optional holes: not a prism along any axis."""
+    """Plate whose thickness varies continuously in x and in y (ruled loft of sections along x, each with a top
+    edge that varies along y), centred or anchored, with optional holes: not a prism along any axis. The loft is
+    ruled: a smooth loft through the sections overshoots between them (an anchored plate dipped up to 11 below its
+    flat base and rose to 33 at a largest thickness of 19)."""
     L, W = rng.uniform(80, 160), rng.uniform(30, 80)
     nx, ny = int(rng.integers(4, 8)), int(rng.integers(3, 6))
     while True:
@@ -122,7 +124,7 @@ def g_height(rng):
         e = [cq.Edge.makeSpline(bot), cq.Edge.makeLine(bot[-1], top[-1]),
              cq.Edge.makeSpline(top[::-1]), cq.Edge.makeLine(top[0], bot[0])]
         secs.append(cq.Wire.assembleEdges(e))
-    s = cq.Solid.makeLoft(secs, ruled=False)
+    s = cq.Solid.makeLoft(secs, ruled=True)
     for x, y, r in holes_in(rng, 0.1 * L, 0.15 * W, 0.9 * L, 0.85 * W, int(rng.integers(0, 4)), 3, W / 5):
         s = s.cut(cq.Solid.makeCylinder(r, H + 2, cq.Vector(x, y, -1)))
     bb = s.BoundingBox()
@@ -170,12 +172,17 @@ def g_axisym(rng):
         regions=['%d radius steps, bore %.1f' % (n, ri)], axis='z')
 
 
+STRIP = 8          # g_plates: a plate cut by another keeps at least this many thicknesses on each side
+
+
 def g_plates(rng):
     S = rng.uniform(80, 150, 3)
     t = rng.uniform(3, 8)
     parts = []
-    for ax in range(3):                                        # one plate per axis, random position
-        lo = rng.uniform(0, S[ax] - t) if rng.random() < 0.5 else (0 if rng.random() < 0.5 else S[ax] - t)
+    for ax in range(3):                                        # one plate per axis, at an edge of the box or far
+        m = STRIP * t                                          # enough in that the plates it crosses keep strips
+        inner = rng.random() < 0.5 and S[ax] - t - 2 * m > 0  # of >= STRIP t on both sides (a strip of 1.5 to 4 t
+        lo = rng.uniform(m, S[ax] - t - m) if inner else (0 if rng.random() < 0.5 else S[ax] - t)  # is no plate)
         d = list(S); o = [0, 0, 0]
         d[ax] = t; o[ax] = lo
         parts.append(box(*d, *o))
