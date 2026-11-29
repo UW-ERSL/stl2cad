@@ -1,0 +1,690 @@
+diff --git a/to/README.md b/to/README.md
+index b269eb6..e80bb60 100644
+--- a/to/README.md
++++ b/to/README.md
+@@ -243,6 +243,36 @@ sets tilt their brace out of all three axes. Known gaps: planar trusses on plate
+ the plates; needs a structure layer), struts and arches of 5 to 10 % of the volume beside a plate, and curved
+ legs under a dome that disappear from the member list although the part is still hybrid.
+ 
++### Exact input: feature-count routes (`routes.py`)
++
++The same classifier serves TO parts and exact CAD parts. A type is correct when a CAD sequence of that type recreates
++the part, exactly (to one voxel) for an exact part; when two types do, either is correct, and the one with fewer
++features is reported. Input is exact when at least `EXACT_CF` = 0.5 of the TO's area lies on triangles with an
++exactly coplanar neighbour (CAD tessellations of flat-faced parts: 0.8 to 1.0; TO isosurfaces: at most 0.37).
++
++For exact input, unless the global tests give a height field or a sandwich, `routes.exact_routes` builds three
++candidate sequences along each frame axis on the voxel grid and counts their features:
++
++1. **Extrude:** one of the longest runs of identical layers is the sketch, extruded over the part's extent.
++2. **Stepped:** every run of at least 2 identical layers is one extrusion of its own section.
++3. **Revolve:** the rings the part fills to 25 % revolved (about an axis that passes the axisymmetric test).
++
++Every region the model has and the part lacks is a cut, and every region the part has and the model lacks is a boss.
++Each counts as one feature only when it is one prism along a frame axis clipped by the model, a revolved feature
++about an axis along the route axis (a groove, a counterbore, a round boss), or, for a revolve, a cut along the radius
++through it (a circular pattern of slots); a region of touching features may be up to 4 stacked prisms. Every fit must
++be exact to one voxel: the voxels a feature misses may hold no region thicker than one voxel, so a feature cannot
++absorb a member, a rib or a step. Bosses may total at most half the part. Revolve skins (lattice rasterization)
++may total at most 0.6 of the part's surface voxels. The route with the fewest features is the type (ties: extrude,
++revolve, stepped); with no valid route, the TO decision stands. `run_random.py` counts a case as right when the
++type found is the truth, or when it was decided by a route and the truth's type also has a valid route (the route
++found has no more features); the report marks these as `[route: ...]`.
++
++Real parts (`exact/`, 47; `testbed/reports/realparts_vs_stl2cad.txt`, beside stl2cad's `exact/cad` routes, which
++`testbed/exact_routes.py` reads): rook revolve + 6 slots (7 features), Gear extrude + 2 cuts, Knuckle extrude +
++1 boss + 2 holes, flange 5 steps, StepBlock extrude + 1 pocket. No valid route: slottedBlock, snapring (revolved
++grooves too small to fit to 0.97), topcover (thin revolved cone boss); these keep the TO decision.
++
+ ### Noise (`testbed/tonoise.py`, `run_noise.py`, `noise_sweep.py`)
+ 
+ `tonoise.to_like` turns an exact model into a TO-like STL: element densities on a grid that fills the domain's
+diff --git a/to/classify.py b/to/classify.py
+index e24b616..04ec132 100644
+--- a/to/classify.py
++++ b/to/classify.py
+@@ -36,7 +36,7 @@ Every test is computed and reported with its threshold; the type follows from al
+   area-weighted normal tensor of the TO faces inside the domain), each on a grid in its own frame; patterns too,
+   on a grid of the main pitch.
+   The direction a type was found along is reported in the input's coordinates.
+-  Precedence: 5 (or 1 when also an extrude), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
++  Precedence: 5 (or 1 when also an extrude, or 2 when also stacked prisms with a circular pattern and IoU < AXI_PURE), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
+   field; a height field of nearly full depth is also close to a through cut.
+   Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
+   Patterns (reported, any type; see patterns()): circular C_n (n >= 3) about a frame axis; linear along a frame
+@@ -62,7 +62,7 @@ import numpy as np
+ from scipy import ndimage as ndi
+ 
+ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+-import analyze
++import analyze, routes
+ 
+ TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
+          7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}
+@@ -78,6 +78,8 @@ THIN_CELLS = 5          # at least this many voxels across the thinnest side of
+ AXISYM = 0.85
+ AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
+                         # every axis: 0.72-0.90 on all three)
++AXI_PURE = 0.95         # an axisymmetric part under this IoU that is also stacked prisms along its axis, with
++                        # a circular pattern about it, is stepped (gear teeth: not revolved); a cup stays 5
+ AXI_HIGH = 0.95         # ... or, for an IoU this high, 0.12 above it: a short revolved part revolves onto a
+ AXI_CONTRAST_HIGH = 0.12  # large share of itself about its other axes too (0.70 to 0.83 at IoU 0.98)
+ SLAB = 2.0
+@@ -91,6 +93,7 @@ TWO = 0.6
+ ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
+ STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
+ CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
++KINK_GAP = 3            # kinked(): voxels left out on each side of the cut (the node)
+ KINK = 0.33             # ... unless two straight pieces (bend < KINK x CURVE each) explain it: rods meeting at a node
+ HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
+ HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate with a few thin rods or a planar
+@@ -290,7 +293,7 @@ def slab(V, D, ax, h):
+     return float(math.sqrt(proj) / max(depth, h))
+ 
+ 
+-def decide_global(G):
++def decide_global(G, circ=()):
+     """Type from the global tests, with the test that decided and its margins; None when none applies. Where the
+     frame axes and TO directions both qualify for a type, the frame axes are used unless a TO direction scores
+     more than PREF_EPS better."""
+@@ -308,9 +311,15 @@ def decide_global(G):
+     ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
+     if a5:
+         a5 = max(pref(a5, lambda g: g['axisym']), key=lambda g: g['axisym'])
+-        if not any(g is a5 for g in ex):     # a part that is also an extrusion along the axis (a gear, a round
++        if any(g is a5 for g in ex):         # a part that is also an extrusion along the axis (a gear, a round
++            ex = [a5]                        # plate, a plain disk) is an extrude, with its circular pattern
++        elif a5['axisym'] < AXI_PURE and a5.get('prism', 0) >= PRISM and any(
++                c['n'] < MAX_N and abs(np.dot(c['direction'], a5['direction'])) > 0.98 for c in circ):
++            n = max(c['n'] for c in circ if abs(np.dot(c['direction'], a5['direction'])) > 0.98)
++            return 2, ('stacked prisms along %s (%.3f) with C%d about it, not revolved: axisymmetric IoU %.3f < %.2f'
++                       % (a5['axis'], a5['prism'], n, a5['axisym'], AXI_PURE)), a5    # a gear with a hub
++        else:
+             return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
+-        ex = [a5]                            # plate, a plain disk) is an extrude, with its circular pattern
+     if ex:
+         g = max(pref(ex, lambda g: g['core_full']), key=lambda g: g['core_full'])
+         return 1, 'extrude along %s (core full %.3f, one %.3f)' % (g['axis'], g['core_full'], g['one']), g
+@@ -467,13 +476,15 @@ def bend(P, h):
+ 
+ def kinked(P, h):
+     """A bent medial path that is two straight pieces: some split along the chord leaves both pieces with
+-    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none)."""
++    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none). The cut is
++    scanned in steps of 1 % of the points, and KINK_GAP voxels on each side of it (the node) are left out: a cut a
++    few voxels off the node leaves a hook of the other rod on one piece, which bends it past the limit."""
+     c = P.mean(0)
+     a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
+     t = (P - c) @ a
+-    for q in np.linspace(0.2, 0.8, 13):
++    for q in np.linspace(0.1, 0.9, 81):
+         cut = np.quantile(t, q)
+-        A, B = P[t <= cut], P[t > cut]
++        A, B = P[t <= cut - KINK_GAP * h], P[t > cut + KINK_GAP * h]
+         if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
+             return True
+     return False
+@@ -650,14 +661,24 @@ def classify(dom_tris, to_tris, res=RES):
+     comp = int(ndi.label(V, np.ones((3, 3, 3)))[1])
+     cav = int(ndi.label(~V)[1]) - 1                       # enclosed voids (the outside is one component)
+     topo = dict(components=comp, cavities=cav, tunnels=comp + cav - chi)
+-    t, why, gd = decide_global(G)
++    t, why, gd = decide_global(G, pat['circular'])
++    cf = routes.coplanar_fraction(to_tris)
++    exact, rts = cf >= routes.EXACT_CF, None
++    if exact and t not in (3, 4):            # exact input: the extrude / stepped / revolve route with the fewest
++        axi = [k for k in range(3) if G[k]['axisym'] >= AXISYM]     # features that recreates the part
++        rts = routes.exact_routes(V, D, axi)
++        p = routes.pick(rts)
++        if p:
++            t, why, gd = p['type'], 'exact input: ' + routes.describe(p), G[p['axis']]
+     if t == 5:
+         pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
+     segs, share = None, None
+     if t is None:
+         segs = segments3d(V, D, lo, h, diag)
+         t, why, share = decide_3d(segs)
+-    return dict(type=t, type_name=TYPES[t], reason=why, direction=gd['direction'] if gd else None,
++    return dict(type=t, type_name=TYPES[t], reason=why, exact=bool(exact), coplanar=round(cf, 3),
++                routes=[{k: (v if not isinstance(v, np.ndarray) else v.tolist()) for k, v in r.items()} for r in rts]
++                if rts else None, direction=gd['direction'] if gd else None,
+                 frame=dict(R=np.round(Rf, 6).tolist(), deviation_deg=np.round(dev, 2).tolist()), pitch=h,
+                 shape=list(V.shape), cleanup=clean, topology=topo, patterns=pat, tests=G, shares=share,
+                 segments=segs, seconds=round(time.time() - t0, 1))
+diff --git a/to/routes.py b/to/routes.py
+new file mode 100644
+index 0000000..a5ce03d
+--- /dev/null
++++ b/to/routes.py
+@@ -0,0 +1,288 @@
++"""Feature-count routes for exact input (a CAD tessellation; classify.coplanar_fraction >= classify.EXACT_CF).
++
++For each frame axis, three candidate CAD sequences are built on the voxel grid and their features counted:
++
++  extrude   one of the longest runs of identical layers along the axis is the sketch; it is extruded over the part's
++            extent; every region of the part outside it (a boss) and every region of it outside the part (a
++            pocket, a side hole) is one more feature.
++  stepped   every run of at least STEP_MIN identical layers is one extrusion of its own section (thinner runs take
++            the nearest such section); leftover regions are features as above.
++  revolve   the rings about the axis that the part fills to RING revolved (the envelope); leftover regions are
++            features as above, a cut also tested along the radius and the tangent through it (a circular pattern).
++
++A leftover region counts as one feature only when it is one prism along a frame axis clipped by the model (a hole, a
++boss, a slot, a pocket, a groove of rectangular section; prism_axis), or, in an extrude or stepped route, one
++revolved feature about an axis along the route axis (a groove, a counterbore, a round boss; revolved_about). A route with any other leftover region does not
++recreate the part with simple features and is rejected. Every fit must also be exact to one voxel: the voxels
++by which a feature misses its region may hold no region thicker than one voxel (thin), so a feature cannot absorb a
++member, a rib or a step of the part, whatever their share of the volume. Extrude and stepped models copy layers of the part, so their
++leftovers are exact; the revolved image differs from the part by lattice skins on curved faces, which are dropped
++(regions thinner than two voxels). A route is rejected when its skins exceed SKIN_TOL of the part's surface voxels, or when the
++voxels by which its leftover features miss their regions exceed REC_TOL of the part. 'dropped' reports both together
++as a share of the part's volume (the recreate error). The route with the fewest features is the type; ties go to
++extrude, then revolve, then stepped. Circular patterns are not merged: n tooth gaps count n features.
++"""
++import numpy as np
++from scipy import ndimage as ndi
++
++STEP_MIN = 2        # voxels: thinnest run of identical layers that is a step of its own
++SIMPLE = 0.95       # a leftover region is one prism feature along a frame axis, clipped by the model (prism_axis)
++REC_TOL = 0.03      # misfit of the leftover features (voxels they miss by): at most this share of the part
++SKIN_TOL = 0.6      # dropped skins (thinner than two voxels): at most this share of the part's surface voxels
++SIMPLE_OBL = 0.90   # the same along a direction off the grid (prism_dir)
++SIMPLE_REV = 0.97   # a revolved leftover feature: IoU with its rings (revolved_about)
++SKETCHES = 6        # extrude: the longest runs of identical layers tried as the sketch
++STACK_MAX = 4       # a leftover region may be at most this many stacked prisms
++RING = 0.25         # revolve: a ring at least this full is in the revolved envelope (cuts are leftovers)
++BOSS_MAX = 0.5      # bosses: at most this share of the part (the base carries the part)
++MIN_VOX = 8         # leftover regions under this many voxels are dropped (counted in the skins)
++MAX_FEAT = 40       # a route with more features is not reported
++
++EXACT_CF = 0.5      # exact input: at least this share of the area on triangles with an exactly coplanar
++                    # neighbour (CAD tessellations of flat-faced parts 0.8..1; TO isosurfaces <= 0.37)
++
++ORDER = {1: 0, 5: 1, 2: 2}
++NAMES = {1: 'extrude', 2: 'stepped', 5: 'revolve'}
++
++
++def coplanar_fraction(tris):
++    """Share of the surface area on triangles with an exactly coplanar neighbour (0.05 deg), as
++    stl2cad.pipeline.coplanar_fraction."""
++    import trimesh
++    m = trimesh.Trimesh(vertices=tris.reshape(-1, 3), faces=np.arange(3 * len(tris)).reshape(-1, 3), process=True)
++    if len(m.faces) == 0 or m.area <= 0:
++        return 0.0
++    adj = m.face_adjacency[m.face_adjacency_angles < np.radians(0.05)]
++    flat = np.zeros(len(m.faces), bool)
++    flat[adj.ravel()] = True
++    return float(m.area_faces[flat].sum() / m.area)
++
++
++def thin(M):
++    """M holds no region thicker than one voxel (what is left after an opening by a 2 x 2 x 2 cube is under
++    MIN_VOX): a misfit from rasterization, not a missing member, rib or step."""
++    return int(ndi.binary_opening(M, np.ones((2, 2, 2), bool)).sum()) < MIN_VOX
++
++
++def prism_dir(C, R, cut, d):
++    """prism_axis along an arbitrary unit direction d (crop coordinates): C against the voxels of its bounding box
++    whose projection normal to d falls on C's projection and whose position along d lies within C's extent."""
++    d = np.asarray(d, float) / np.linalg.norm(d)
++    e1 = np.cross(d, [1.0, 0, 0] if abs(d[0]) < 0.9 else [0, 1.0, 0])
++    e1 /= np.linalg.norm(e1)
++    e2 = np.cross(d, e1)
++    Q = np.argwhere(np.ones(C.shape, bool)).astype(float)
++    t, a, b = Q @ d, np.round(Q @ e1).astype(int), np.round(Q @ e2).astype(int)
++    c = C.ravel()
++    key = (a - a.min()) * (b.max() - b.min() + 1) + (b - b.min())
++    hit = np.isin(key, np.unique(key[c])) & (t >= t[c].min() - 0.5) & (t <= t[c].max() + 0.5)
++    ref = hit & (R.ravel() if cut else ~R.ravel())
++    if c.sum() < SIMPLE_OBL * ref.sum() or not thin((ref ^ c).reshape(C.shape)):
++        return None
++    return int((ref ^ c).sum())
++
++
++def revolved_about(C, R, cut, ax):
++    """The leftover region C is one revolved feature about an axis along ax (crop axis index) through its centroid
++    (a groove, a counterbore, a round boss), clipped by the model: IoU of C with (C's rings filled to half) & R
++    (cut) or minus R (boss) >= SIMPLE_REV. Returns the voxels it misses by, or None."""
++    W, Rm = np.moveaxis(C, ax, -1), np.moveaxis(R, ax, -1)
++    c = np.argwhere(W).mean(0)
++    I, J = np.meshgrid(np.arange(W.shape[0]), np.arange(W.shape[1]), indexing='ij')
++    rg = np.round(np.hypot(I - c[0], J - c[1])).astype(int)
++    Nl = np.bincount(rg.ravel())
++    rev = np.zeros_like(W)
++    for z in range(W.shape[2]):
++        o = np.bincount(rg[W[..., z]], minlength=len(Nl))
++        rev[..., z] = (o >= 0.5 * Nl)[rg]
++    rev &= Rm if cut else ~Rm
++    if (W & rev).sum() < SIMPLE_REV * (W | rev).sum() or not thin(W ^ rev):
++        return None
++    return int((W ^ rev).sum())
++
++
++def prism_axis(C, R, cut, dirs=()):
++    """Voxels by which the best single feature misses the leftover region C, or None when no feature fits: a prism
++    along a frame axis clipped by the model (a cut is C = (the box over its projection along the axis) & model, a
++    boss C = that box minus the model, to SIMPLE), else along one of dirs (prism_dir; 'rev<axis>': revolved_about).
++    C and R (the model) are cropped to C's bounding box."""
++    n = int(C.sum())
++    best = None
++    for a in range(3):
++        box = np.broadcast_to(np.expand_dims(C.any(a), a), C.shape)
++        ref = (box & R) if cut else (box & ~R)
++        if n >= SIMPLE * ref.sum() and thin(ref & ~C):
++            e = int(ref.sum()) - n
++            best = e if best is None else min(best, e)
++    if best is not None:
++        return best
++    for d in dirs:
++        e = revolved_about(C, R, cut, int(d[3])) if isinstance(d, str) else prism_dir(C, R, cut, d)
++        if e is not None:
++            best = e if best is None else min(best, e)
++    return best
++
++
++def stacked(C, R, cut):
++    """Fewest stacked prism features (prism_axis on each run of identical layers along one axis) that make up C,
++    or None when no axis gives at most STACK_MAX."""
++    best = None
++    for a in range(3):
++        Ca, Ra = np.moveaxis(C, a, -1), np.moveaxis(R, a, -1)
++        n, err = 0, 0
++        for z0, z1 in runs(Ca):
++            if not Ca[..., z0].any():
++                continue
++            e = prism_axis(Ca[..., z0:z1], Ra[..., z0:z1], cut)
++            n, err = (n + 1, err + e) if e is not None else (STACK_MAX + 1, err)
++            if n > STACK_MAX:
++                break
++        if n <= STACK_MAX and (best is None or n < best[0]):
++            best = (n, err)
++    return best
++
++
++def leftovers(M, model, cut, skins, dirs=None):
++    """Simple features in the leftover mask M (model & ~part: cuts; part & ~model: bosses): (count, dropped voxels,
++    misfit, ok, boss volume). skins: drop regions thinner than two voxels first (revolve: ring rasterization);
++    dropped counts those and regions under MIN_VOX, misfit the voxels by which the features miss their regions."""
++    M2 = ndi.binary_opening(M, np.ones((2, 2, 2), bool)) if skins else M
++    dropped = int(M.sum() - M2.sum())
++    lab, n = ndi.label(M2, np.ones((3, 3, 3)))
++    count, vol, misfit = 0, 0, 0
++    for k, sl in enumerate(ndi.find_objects(lab), 1):
++        C = lab[sl] == k
++        if C.sum() < MIN_VOX:
++            dropped += int(C.sum())
++            continue
++        vol += int(C.sum())
++        e = prism_axis(C, model[sl], cut, tuple(dirs(sl, C)) if dirs else ())
++        if e is not None:
++            count += 1
++            misfit += e
++            continue
++        k = stacked(C, model[sl], cut)        # touching features (a face pocket and an end step): stacked prisms
++        if k is None:
++            return count, dropped, misfit, False, vol
++        count += k[0]
++        misfit += k[1]
++    return count, dropped, misfit, True, vol
++
++
++def runs(W):
++    """Runs of identical consecutive layers of W (last axis): list of (start, stop)."""
++    L = W.shape[-1]
++    out, s = [], 0
++    for z in range(1, L + 1):
++        if z == L or not np.array_equal(W[..., z], W[..., s]):
++            out.append((s, z))
++            s = z
++    return out
++
++
++def finish(kind, ax, base_feats, model, W, nV, why, skins=False, dirs=None):
++    c1, d1, m1, ok1, v1 = leftovers(W & ~model, model, False, skins, dirs)
++    c2, d2, m2, ok2, _ = leftovers(model & ~W, model, True, skins, dirs)
++    surf = max(int((W & ~ndi.binary_erosion(W)).sum()), 1)
++    drop, mis = (d1 + d2) / surf, (m1 + m2) / max(nV, 1)
++    ok = ok1 and ok2 and drop <= SKIN_TOL and mis <= REC_TOL and v1 <= BOSS_MAX * nV
++    n = base_feats + c1 + c2
++    return dict(type=kind, axis=ax, features=n, bosses=c1, cuts=c2, base=base_feats, skins=round(drop, 4),
++                dropped=round(mis + (d1 + d2) / max(nV, 1), 4),
++                ok=bool(ok and n <= MAX_FEAT), note=why)
++
++
++def along(sl, C):                            # leftovers of an extrude or stepped route: also revolved about
++    return ('rev2',)                         # an axis along the route axis (crop axis 2)
++
++
++def extrude_route(V, ax):
++    """The best of the SKETCHES longest runs of identical layers as the sketch (fewest features, valid first)."""
++    W = np.moveaxis(V, ax, -1)
++    ext = np.flatnonzero(W.any((0, 1)))
++    W = W[..., ext[0]:ext[-1] + 1]
++    best = None
++    for r in sorted(runs(W), key=lambda t: t[0] - t[1])[:SKETCHES]:
++        model = np.repeat(W[..., r[0]][..., None], W.shape[-1], -1)
++        x = finish(1, ax, 1, model, W, int(W.sum()), 'sketch = layers %d..%d of %d' % (r[0], r[1], W.shape[-1]),
++                   dirs=along)
++        if best is None or (not best['ok'], best['features']) > (not x['ok'], x['features']):
++            best = x
++    return best
++
++
++def stepped_route(V, ax):
++    W = np.moveaxis(V, ax, -1)
++    ext = np.flatnonzero(W.any((0, 1)))
++    W = W[..., ext[0]:ext[-1] + 1]
++    rs = runs(W)
++    thick = [r for r in rs if r[1] - r[0] >= STEP_MIN]
++    if len(thick) < 2:
++        return None
++    mid = np.array([(r[0] + r[1] - 1) / 2 for r in thick])
++    model = np.zeros_like(W)
++    for z in range(W.shape[-1]):
++        inside = [r for r in thick if r[0] <= z < r[1]]
++        r = inside[0] if inside else thick[int(np.argmin(np.abs(mid - z)))]
++        model[..., z] = W[..., r[0]]
++    return finish(2, ax, len(thick), model, W, int(W.sum()), '%d steps' % len(thick), dirs=along)
++
++
++def revolve_route(V, D, ax):
++    u = [k for k in range(3) if k != ax]
++    best = None
++    for c in (np.argwhere(D).mean(0), np.argwhere(V).mean(0)):
++        W = np.moveaxis(V, (u[0], u[1], ax), (0, 1, 2))
++        I, J = np.meshgrid(np.arange(W.shape[0]), np.arange(W.shape[1]), indexing='ij')
++        rg = np.round(np.hypot(I - c[u[0]], J - c[u[1]])).astype(int)
++        m = int(rg.max()) + 2
++        g = np.arange(-m, m + 1)
++        rr = np.round(np.hypot(g[:, None] - c[u[0]] % 1, g[None, :] - c[u[1]] % 1)).astype(int).ravel()
++        N = np.bincount(rr[rr <= m], minlength=m + 1)[:m + 1]
++        model = np.zeros_like(W)
++        for z in range(W.shape[2]):
++            S = W[..., z]
++            if not S.any():
++                continue
++            o = np.bincount(rg[S], minlength=m + 1)[:m + 1]
++            model[..., z] = (o >= RING * N)[rg]
++        iou = (model & W).sum() / max((model | W).sum(), 1)
++        if best is None or iou > best[0]:
++            best = (iou, model, W, (c[u[0]], c[u[1]]))
++    cx, cy = best[3]
++
++    def radial(sl, C):                       # a cut in a circular pattern runs along the radius through it
++        p = np.argwhere(C).mean(0) + [s_.start for s_ in sl]
++        v = np.array([p[0] - cx, p[1] - cy, 0.0])
++        if np.hypot(v[0], v[1]) < 1:
++            return ()
++        v /= np.linalg.norm(v)
++        return (v, np.array([-v[1], v[0], 0.0]))
++    r = finish(5, ax, 1, best[1], best[2], int(best[2].sum()), 'revolved envelope IoU %.3f' % best[0], skins=True,
++               dirs=radial)
++    return r
++
++
++def exact_routes(V, D, axes_axisym=()):
++    """Candidate routes along the frame axes; revolve only about the axes in axes_axisym."""
++    out = []
++    for ax in range(3):
++        out.append(extrude_route(V, ax))
++        s = stepped_route(V, ax)
++        if s:
++            out.append(s)
++    for ax in axes_axisym:
++        out.append(revolve_route(V, D, ax))
++    return out
++
++
++def pick(rs):
++    ok = [r for r in rs if r['ok']]
++    if not ok:
++        return None
++    return min(ok, key=lambda r: (r['features'], ORDER[r['type']]))
++
++
++def describe(r):
++    return '%s along %s: %d feature(s) (%d base, %d boss(es), %d cut(s)), %s' % (
++        NAMES[r['type']], 'xyz'[r['axis']], r['features'], r['base'], r['bosses'], r['cuts'], r['note'])
+diff --git a/to/testbed/exact_routes.py b/to/testbed/exact_routes.py
+new file mode 100644
+index 0000000..8098b8c
+--- /dev/null
++++ b/to/testbed/exact_routes.py
+@@ -0,0 +1,41 @@
++"""Route of each stl2cad exact/cad/<name>_exact.py: revolve, 2.5D (extrude when every operation spans the full
++height, else stepped; revolved or off-axis material marked "+ bosses"), a surface arrangement, or a special builder.
++Usage: python exact_routes.py ../../exact/cad > routes.json   (JSON {name: [route, detail]})"""
++import ast, glob, json, os, re, sys
++out = {}
++for f in sorted(glob.glob(os.path.join(sys.argv[1], '*_exact.py'))):
++    n = os.path.basename(f)[:-9]
++    s = open(f).read()
++    d = ' '.join((ast.get_docstring(ast.parse(s)) or '').split())
++    if 'exact mode, revolve' in d:
++        out[n] = ['revolve', 'one profile revolved']
++    elif 'exact mode, 2.5D' in d:
++        lv = {k: float(v) for k, v in re.findall(r'^([a-z]\d+) = ([-\d.e]+)\s+# level', s, re.M)}
++        ops = [(k, float(a), float(b)) for k, a, b in
++               re.findall(r'# ---- \d+\. (extrusion|cut): \w ([-\d.e]+) to ([-\d.e]+)', s)]
++        for p in re.findall(r'\(([-\d.]+), ([-\d.]+), (\w+), ([a-z]\d+), ([a-z]\d+)\),', s):
++            ops.append(('hole', lv[p[3]], lv[p[4]]))
++        first = re.search(r'part = prism\(outline_1, (\w+), (\w+)\)', s)
++        if first and not any(o[0] == 'extrusion' and o is ops[0] for o in ops[:1]):
++            ops.insert(0, ('extrusion', lv[first.group(1)], lv[first.group(2)]))
++        lo, hi = min(lv.values()), max(lv.values())
++        full = all(abs(a - lo) < 1e-6 and abs(b - hi) < 1e-6 for _, a, b in ops)
++        ne, nc = map(int, re.search(r'from (\d+) extrusion\(s\) and (\d+) cut', d).groups())
++        ax = re.search(r'built along \+(\w)', d).group(1)
++        rvb = sum(len(re.findall(r'\(-?[\d.]+, -?[\d.]+\)', l)) for l in
++                  re.findall(r'# revolved boss.*\nfor a, b in \[(.*?)\]:', s))
++        rvc = sum(len(re.findall(r'\(-?[\d.]+, -?[\d.]+\)', l)) for l in
++                  re.findall(r'# revolved cut.*\nfor a, b in \[(.*?)\]:', s))
++        m = re.search(r'off-axis bosses and holes.*?\n(?:for .*?\[)(.*?)\]:', s, re.S)
++        oac = len(re.findall(r'"cut"', m.group(1))) if m else 0
++        oaa = len(re.findall(r'"add"', m.group(1))) if m else 0
++        extra = ''.join(', %d %s' % (k, w) for k, w in ((rvb, 'revolved boss(es)'), (rvc, 'revolved cut(s)'),
++                        (oaa, 'off-axis boss(es)'), (oac, 'off-axis hole(s)')) if k)
++        main = 'extrude' if full else 'stepped'
++        out[n] = [main + (' + bosses' if rvb or oaa else ''),
++                  '2.5D along %s: %d extrusion(s), %d cut(s)%s, %d levels' % (ax, ne, nc, ' all full height' if full else '', len(lv)) + extra]
++    elif 'rebuilt from the surfaces' in d:
++        out[n] = ['surfaces', 'surface arrangement (no feature route)']
++    else:
++        out[n] = ['special', d[:90]]
++json.dump(out, sys.stdout, indent=0)
+diff --git a/to/testbed/gen_random.py b/to/testbed/gen_random.py
+index f6f8298..b13634b 100644
+--- a/to/testbed/gen_random.py
++++ b/to/testbed/gen_random.py
+@@ -103,8 +103,10 @@ def g_stepped(rng):
+ 
+ 
+ def g_height(rng):
+-    """Plate whose thickness varies continuously in x and in y (loft of sections along x, each with a top edge
+-    that varies along y), centred or anchored, with optional holes: not a prism along any axis."""
++    """Plate whose thickness varies continuously in x and in y (ruled loft of sections along x, each with a top
++    edge that varies along y), centred or anchored, with optional holes: not a prism along any axis. The loft is
++    ruled: a smooth loft through the sections overshoots between them (an anchored plate dipped up to 11 below its
++    flat base and rose to 33 at a largest thickness of 19)."""
+     L, W = rng.uniform(80, 160), rng.uniform(30, 80)
+     nx, ny = int(rng.integers(4, 8)), int(rng.integers(3, 6))
+     while True:
+@@ -122,7 +124,7 @@ def g_height(rng):
+         e = [cq.Edge.makeSpline(bot), cq.Edge.makeLine(bot[-1], top[-1]),
+              cq.Edge.makeSpline(top[::-1]), cq.Edge.makeLine(top[0], bot[0])]
+         secs.append(cq.Wire.assembleEdges(e))
+-    s = cq.Solid.makeLoft(secs, ruled=False)
++    s = cq.Solid.makeLoft(secs, ruled=True)
+     for x, y, r in holes_in(rng, 0.1 * L, 0.15 * W, 0.9 * L, 0.85 * W, int(rng.integers(0, 4)), 3, W / 5):
+         s = s.cut(cq.Solid.makeCylinder(r, H + 2, cq.Vector(x, y, -1)))
+     bb = s.BoundingBox()
+@@ -170,12 +172,17 @@ def g_axisym(rng):
+         regions=['%d radius steps, bore %.1f' % (n, ri)], axis='z')
+ 
+ 
++STRIP = 8          # g_plates: a plate cut by another keeps at least this many thicknesses on each side
++
++
+ def g_plates(rng):
+     S = rng.uniform(80, 150, 3)
+     t = rng.uniform(3, 8)
+     parts = []
+-    for ax in range(3):                                        # one plate per axis, random position
+-        lo = rng.uniform(0, S[ax] - t) if rng.random() < 0.5 else (0 if rng.random() < 0.5 else S[ax] - t)
++    for ax in range(3):                                        # one plate per axis, at an edge of the box or far
++        m = STRIP * t                                          # enough in that the plates it crosses keep strips
++        inner = rng.random() < 0.5 and S[ax] - t - 2 * m > 0  # of >= STRIP t on both sides (a strip of 1.5 to 4 t
++        lo = rng.uniform(m, S[ax] - t - m) if inner else (0 if rng.random() < 0.5 else S[ax] - t)  # is no plate)
+         d = list(S); o = [0, 0, 0]
+         d[ax] = t; o[ax] = lo
+         parts.append(box(*d, *o))
+diff --git a/to/testbed/reports/realparts_vs_stl2cad.txt b/to/testbed/reports/realparts_vs_stl2cad.txt
+new file mode 100644
+index 0000000..81eb7ea
+--- /dev/null
++++ b/to/testbed/reports/realparts_vs_stl2cad.txt
+@@ -0,0 +1,53 @@
++Real parts (exact folder, 47): classifier result with feature-count routes for exact input (routes.py), beside the
++route of stl2cad exact/cad/<name>_exact.py (exact_routes.py). feat: features of the route chosen; err: recreate error
++(share of the part's voxels the route misses: skins plus feature misfit); valid: every route that recreates the
++part (type axis:features). "-": no valid route, the TO decision stands (reason shown).
++
++part              classifier    feat    err  stl2cad          valid routes
++AlcoaGrabCAD      solid mass       -      -  surfaces         (none: mass 96 %, plate 2 %, curved rod 2 %)
++angle_block       extrude          -      -  surfaces         (none: domain minus a through cut along x (IoU 0.809 >= 0.80))
++BicycleCrank      stepped          5  0.001  stepped          extrude x:6, stepped x:20, stepped y:19, stepped z:5
++bikehook          hybrid           -      -  special          (none: mass 56 %, plate 29 %, rod 9 %, curved rod 5 %)
++bikepedal         solid mass       -      -  none             (none: mass 100 %)
++bottlecap         hybrid           -      -  surfaces         (none: shell 55 %, plate 45 %)
++bottleopener      extrude          3  0.000  stepped          extrude x:13, extrude y:3, extrude z:12, stepped x:39, stepped y:3
++brakeRotor        axisymmetric    13  0.018  surfaces         revolve z:13
++C-bracket         extrude          1  0.000  extrude          extrude x:2, extrude y:2, extrude z:1, stepped x:7, stepped y:7
++chesspawn         axisymmetric     1  0.020  revolve          extrude y:14, revolve y:1
++chessrook         axisymmetric     7  0.017  revolve          revolve y:7
++CircularPlateHole extrude          1  0.000  extrude          extrude x:8, extrude y:8, extrude z:1, revolve z:1
++CrankArm          extrude          2  0.000  stepped          extrude x:8, extrude y:8, extrude z:2, stepped x:26, stepped z:2
++crossbar          extrude          1  0.000  extrude          extrude x:8, extrude y:8, extrude z:1, stepped x:11, stepped y:11
++earflange         plates           -      -  none             (none: plate 97 %, mass 3 %)
++flange            stepped          5  0.000  stepped          extrude y:13, stepped y:5
++Gear              extrude          3  0.012  stepped          extrude x:37, extrude y:38, extrude z:3, stepped z:5
++GEGrabCAD         solid mass       -      -  surfaces         (none: mass 98 %, plate 2 %)
++HeatBlock         extrude          3  0.000  stepped + bosses extrude x:3, extrude z:4, stepped x:13
++heatfin           extrude          1  0.000  extrude          extrude x:14, extrude y:14, extrude z:1
++hexcap            extrude          3  0.000  stepped          extrude x:9, extrude y:14, extrude z:3, stepped z:3
++hexspanner        extrude          1  0.000  extrude          extrude x:9, extrude z:1, stepped x:23
++idler_riser       stepped         38  0.005  stepped          stepped z:38
++Knuckle           extrude          4  0.000  extrude + bosses extrude x:5, extrude z:4, stepped x:29, stepped y:19, stepped z:21
++LBracket          extrude          1  0.000  extrude          extrude x:2, extrude y:4, extrude z:1, stepped x:15, stepped y:14
++lego              stepped          5  0.000  stepped          extrude x:23, extrude y:12, extrude z:23, stepped y:5
++lever             stepped          3  0.000  stepped          extrude y:5, extrude z:19, stepped y:3, stepped z:27
++lid               extrude          4  0.000  stepped          extrude x:13, extrude y:11, extrude z:4, stepped x:32, stepped y:34, stepped z:4
++multipleFeatures  extrude         11  0.000  stepped          extrude x:25, extrude y:20, extrude z:11, stepped y:37, stepped z:13
++plate_holes       extrude         10  0.000  surfaces         extrude z:10
++rack              extrude          6  0.000  extrude + bosses extrude x:35, extrude y:6, extrude z:9, stepped y:6
++sheetmetal        plates           -      -  none             (none: plate 100 %)
++SimpleBracket     extrude          1  0.000  extrude          extrude x:5, extrude y:4, extrude z:1, stepped y:10
++slottedBlock      extrude          -      -  stepped + bosses (none: domain minus a through cut along x (IoU 0.933 >= 0.80))
++snapring          axisymmetric     -      -  extrude          (none: axisymmetric about y (IoU 0.907 >= 0.85))
++standoff          stepped          4  0.000  stepped          extrude x:33, extrude y:6, extrude z:18, stepped y:4, stepped z:21
++stent             hybrid           -      -  special          (none: plate 47 %, curved rod 36 %, mass 18 %)
++StepBlock         extrude          2  0.000  stepped          extrude x:3, extrude y:4, extrude z:2, stepped x:13, stepped y:13, stepped z:2
++steprack          solid mass       -      -  surfaces         (none: mass 100 %)
++SwingArm          extrude          1  0.000  extrude          extrude x:4, extrude z:1
++threeholebracket  extrude          1  0.000  extrude          extrude x:5, extrude y:5, extrude z:1
++tooltip           axisymmetric     -      -  none             (none: axisymmetric about y (IoU 0.901 >= 0.85))
++topcover          shells           -      -  extrude + bosses (none: shell 100 %)
++tray              extrude          1  0.000  extrude          extrude x:23, extrude y:1, extrude z:28, revolve y:39, stepped x:35
++truss-connector   hybrid           -      -  special          (none: plate 44 %, shell 22 %, mass 16 %, rod 11 %, curved rod)
++wallgroove        plates           -      -  none             (none: plate 100 %)
++wireharness       shells           -      -  none             (none: shell 100 %)
+diff --git a/to/testbed/run_random.py b/to/testbed/run_random.py
+index e28798b..2aba2cc 100644
+--- a/to/testbed/run_random.py
++++ b/to/testbed/run_random.py
+@@ -21,7 +21,9 @@ def one(case):
+         r = classify.classify(analyze.load_stl(fd) @ R.T, analyze.load_stl(ft) @ R.T, classify.RES)
+         out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=r['type'],
+                    accept=tr.get('accept', []), components=r.get('topology', {}).get('components'),
+-                   seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'),
++                   seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'), exact=r.get('exact'),
++                   by_route=r['reason'].startswith('exact input'),
++                   routes=[{k: x[k] for k in ('type', 'axis', 'features', 'ok', 'dropped')} for x in r.get('routes') or []],
+                    tests=[{k: t[k] for k in ('axis', 'axisym', 'core_full', 'one', 'full80', 'slab', 'two_layers',
+                                              'through', 'step_levels', 'centred', 'anchored') if k in t}
+                           for t in r.get('tests', [])])
+@@ -35,8 +37,13 @@ def one(case):
+ 
+ 
+ def right(r):
+-    """The type found is the truth, or one the truth also accepts (a lumpy block that is an extrude)."""
+-    return r['found'] == r['truth'] or r['found'] in r.get('accept', [])
++    """The type found is the truth, or one the truth also accepts (a lumpy block that is an extrude), or, for exact
++    input decided by a feature-count route, the truth's type also has a valid route (with no fewer features: the
++    route found recreates the part as well, with at most as many features)."""
++    if r['found'] == r['truth'] or r['found'] in r.get('accept', []):
++        return True
++    rs = r.get('routes') or []
++    return r.get('by_route', False) and any(x['ok'] and x['type'] == r['truth'] for x in rs)
+ 
+ 
+ def report(d):
+@@ -56,9 +63,15 @@ def report(d):
+         for r in rs:
+             if not right(r):
+                 wrong[r['found']] += 1
+-        lines.append('%-12s %4d %4d %4.0f%%   %s' % (g, len(rs), ok, 100 * ok / len(rs),
++        alt = defaultdict(int)                   # right by another valid route with no more features
++        for r in rs:
++            if right(r) and r['found'] != r['truth'] and r['found'] not in r.get('accept', []):
++                alt[r['found']] += 1
++        lines.append('%-12s %4d %4d %4.0f%%   %s%s' % (g, len(rs), ok, 100 * ok / len(rs),
+                                                     ', '.join('%s x%d' % (classify.TYPES.get(k, k), v)
+-                                                              for k, v in sorted(wrong.items(), key=lambda kv: -kv[1]))))
++                                                              for k, v in sorted(wrong.items(), key=lambda kv: -kv[1])),
++                                                    ('   [route: %s]' % ', '.join('%s x%d' % (classify.TYPES.get(k, k), v)
++                                                     for k, v in alt.items())) if alt else ''))
+     n, ok = len(rows), sum(right(r) for r in rows)
+     lines.append('total        %4d %4d %4.0f%%   (%.0f s classification)' % (n, ok, 100 * ok / n,
+                                                                          sum(r['seconds'] or 0 for r in rows)))
+@@ -75,7 +88,9 @@ def report(d):
+ 
+ def main():
+     ap = argparse.ArgumentParser()
+-    ap.add_argument('dir'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--report', action='store_true')
++    ap.add_argument('dir'); ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
++    ap.add_argument('--report', action='store_true')
++    ap.add_argument('--tally', type=int, default=25, help='print the pass count by generator every N cases (0: never)')
+     ap.add_argument('--redo', nargs='*', default=[], help='generators to classify again (their old rows are dropped)')
+     a = ap.parse_args()
+     if a.report:
+@@ -87,11 +102,28 @@ def main():
+     done = {json.loads(l)['case'] for l in open(res)} if os.path.exists(res) else set()
+     cases = [c for c in sorted(glob.glob(os.path.join(a.dir, '*', 'truth.json')))]
+     cases = [os.path.dirname(c) for c in cases if os.path.basename(os.path.dirname(c)) not in done]
++    rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
++    print('%d to classify, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
+     from multiprocessing import Pool
+     with Pool(a.jobs) as p, open(res, 'a') as f:
+-        for out in p.imap_unordered(one, cases):
++        for i, out in enumerate(p.imap_unordered(one, cases), 1):
+             f.write(json.dumps(out) + '\n'); f.flush()
+-            print('%-22s %2s %s' % (out['case'], out['truth'], out['found']), flush=True)
++            rows.append(out)
++            print('%-22s %2s %2s %s' % (out['case'], out['truth'], out['found'], '' if right(out) else 'WRONG'), flush=True)
++            if a.tally and (i % a.tally == 0 or i == len(cases)):
++                tally(rows, i, len(cases))
++
++
++def tally(rows, i, n):
++    """Running pass count by generator (single-body parts, as in the report)."""
++    by = defaultdict(lambda: [0, 0])
++    for r in rows:
++        if (r.get('components') or 1) <= 1:
++            by[r['generator']][0] += right(r)
++            by[r['generator']][1] += 1
++    tot = [sum(v[0] for v in by.values()), sum(v[1] for v in by.values())]
++    print('---- %d/%d: %s | total %d/%d (%.1f%%)' % (i, n, ', '.join('%s %d/%d' % (g, v[0], v[1]) for g, v in sorted(by.items())),
++                                               tot[0], tot[1], 100 * tot[0] / max(tot[1], 1)), flush=True)
+ 
+ 
+ if __name__ == '__main__':
