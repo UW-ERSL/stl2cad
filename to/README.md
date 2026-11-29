@@ -243,6 +243,36 @@ sets tilt their brace out of all three axes. Known gaps: planar trusses on plate
 the plates; needs a structure layer), struts and arches of 5 to 10 % of the volume beside a plate, and curved
 legs under a dome that disappear from the member list although the part is still hybrid.
 
+### Exact input: feature-count routes (`routes.py`)
+
+The same classifier serves TO parts and exact CAD parts. A type is correct when a CAD sequence of that type recreates
+the part, exactly (to one voxel) for an exact part; when two types do, either is correct, and the one with fewer
+features is reported. Input is exact when at least `EXACT_CF` = 0.5 of the TO's area lies on triangles with an
+exactly coplanar neighbour (CAD tessellations of flat-faced parts: 0.8 to 1.0; TO isosurfaces: at most 0.37).
+
+For exact input, unless the global tests give a height field or a sandwich, `routes.exact_routes` builds three
+candidate sequences along each frame axis on the voxel grid and counts their features:
+
+1. **Extrude:** one of the longest runs of identical layers is the sketch, extruded over the part's extent.
+2. **Stepped:** every run of at least 2 identical layers is one extrusion of its own section.
+3. **Revolve:** the rings the part fills to 25 % revolved (about an axis that passes the axisymmetric test).
+
+Every region the model has and the part lacks is a cut, and every region the part has and the model lacks is a boss.
+Each counts as one feature only when it is one prism along a frame axis clipped by the model, a revolved feature
+about an axis along the route axis (a groove, a counterbore, a round boss), or, for a revolve, a cut along the radius
+through it (a circular pattern of slots); a region of touching features may be up to 4 stacked prisms. Every fit must
+be exact to one voxel: the voxels a feature misses may hold no region thicker than one voxel, so a feature cannot
+absorb a member, a rib or a step. Bosses may total at most half the part. Revolve skins (lattice rasterization)
+may total at most 0.6 of the part's surface voxels. The route with the fewest features is the type (ties: extrude,
+revolve, stepped); with no valid route, the TO decision stands. `run_random.py` counts a case as right when the
+type found is the truth, or when it was decided by a route and the truth's type also has a valid route (the route
+found has no more features); the report marks these as `[route: ...]`.
+
+Real parts (`exact/`, 47; `testbed/reports/realparts_vs_stl2cad.txt`, beside stl2cad's `exact/cad` routes, which
+`testbed/exact_routes.py` reads): rook revolve + 6 slots (7 features), Gear extrude + 2 cuts, Knuckle extrude +
+1 boss + 2 holes, flange 5 steps, StepBlock extrude + 1 pocket. No valid route: slottedBlock, snapring (revolved
+grooves too small to fit to 0.97), topcover (thin revolved cone boss); these keep the TO decision.
+
 ### Noise (`testbed/tonoise.py`, `run_noise.py`, `noise_sweep.py`)
 
 `tonoise.to_like` turns an exact model into a TO-like STL: element densities on a grid that fills the domain's

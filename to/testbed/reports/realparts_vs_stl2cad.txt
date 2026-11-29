@@ -1,0 +1,53 @@
+Real parts (exact folder, 47): classifier result with feature-count routes for exact input (routes.py), beside the
+route of stl2cad exact/cad/<name>_exact.py (exact_routes.py). feat: features of the route chosen; err: recreate error
+(share of the part's voxels the route misses: skins plus feature misfit); valid: every route that recreates the
+part (type axis:features). "-": no valid route, the TO decision stands (reason shown).
+
+part              classifier    feat    err  stl2cad          valid routes
+AlcoaGrabCAD      solid mass       -      -  surfaces         (none: mass 96 %, plate 2 %, curved rod 2 %)
+angle_block       extrude          -      -  surfaces         (none: domain minus a through cut along x (IoU 0.809 >= 0.80))
+BicycleCrank      stepped          5  0.001  stepped          extrude x:6, stepped x:20, stepped y:19, stepped z:5
+bikehook          hybrid           -      -  special          (none: mass 56 %, plate 29 %, rod 9 %, curved rod 5 %)
+bikepedal         solid mass       -      -  none             (none: mass 100 %)
+bottlecap         hybrid           -      -  surfaces         (none: shell 55 %, plate 45 %)
+bottleopener      extrude          3  0.000  stepped          extrude x:13, extrude y:3, extrude z:12, stepped x:39, stepped y:3
+brakeRotor        axisymmetric    13  0.018  surfaces         revolve z:13
+C-bracket         extrude          1  0.000  extrude          extrude x:2, extrude y:2, extrude z:1, stepped x:7, stepped y:7
+chesspawn         axisymmetric     1  0.020  revolve          extrude y:14, revolve y:1
+chessrook         axisymmetric     7  0.017  revolve          revolve y:7
+CircularPlateHole extrude          1  0.000  extrude          extrude x:8, extrude y:8, extrude z:1, revolve z:1
+CrankArm          extrude          2  0.000  stepped          extrude x:8, extrude y:8, extrude z:2, stepped x:26, stepped z:2
+crossbar          extrude          1  0.000  extrude          extrude x:8, extrude y:8, extrude z:1, stepped x:11, stepped y:11
+earflange         plates           -      -  none             (none: plate 97 %, mass 3 %)
+flange            stepped          5  0.000  stepped          extrude y:13, stepped y:5
+Gear              extrude          3  0.012  stepped          extrude x:37, extrude y:38, extrude z:3, stepped z:5
+GEGrabCAD         solid mass       -      -  surfaces         (none: mass 98 %, plate 2 %)
+HeatBlock         extrude          3  0.000  stepped + bosses extrude x:3, extrude z:4, stepped x:13
+heatfin           extrude          1  0.000  extrude          extrude x:14, extrude y:14, extrude z:1
+hexcap            extrude          3  0.000  stepped          extrude x:9, extrude y:14, extrude z:3, stepped z:3
+hexspanner        extrude          1  0.000  extrude          extrude x:9, extrude z:1, stepped x:23
+idler_riser       stepped         38  0.005  stepped          stepped z:38
+Knuckle           extrude          4  0.000  extrude + bosses extrude x:5, extrude z:4, stepped x:29, stepped y:19, stepped z:21
+LBracket          extrude          1  0.000  extrude          extrude x:2, extrude y:4, extrude z:1, stepped x:15, stepped y:14
+lego              stepped          5  0.000  stepped          extrude x:23, extrude y:12, extrude z:23, stepped y:5
+lever             stepped          3  0.000  stepped          extrude y:5, extrude z:19, stepped y:3, stepped z:27
+lid               extrude          4  0.000  stepped          extrude x:13, extrude y:11, extrude z:4, stepped x:32, stepped y:34, stepped z:4
+multipleFeatures  extrude         11  0.000  stepped          extrude x:25, extrude y:20, extrude z:11, stepped y:37, stepped z:13
+plate_holes       extrude         10  0.000  surfaces         extrude z:10
+rack              extrude          6  0.000  extrude + bosses extrude x:35, extrude y:6, extrude z:9, stepped y:6
+sheetmetal        plates           -      -  none             (none: plate 100 %)
+SimpleBracket     extrude          1  0.000  extrude          extrude x:5, extrude y:4, extrude z:1, stepped y:10
+slottedBlock      extrude          -      -  stepped + bosses (none: domain minus a through cut along x (IoU 0.933 >= 0.80))
+snapring          axisymmetric     -      -  extrude          (none: axisymmetric about y (IoU 0.907 >= 0.85))
+standoff          stepped          4  0.000  stepped          extrude x:33, extrude y:6, extrude z:18, stepped y:4, stepped z:21
+stent             hybrid           -      -  special          (none: plate 47 %, curved rod 36 %, mass 18 %)
+StepBlock         extrude          2  0.000  stepped          extrude x:3, extrude y:4, extrude z:2, stepped x:13, stepped y:13, stepped z:2
+steprack          solid mass       -      -  surfaces         (none: mass 100 %)
+SwingArm          extrude          1  0.000  extrude          extrude x:4, extrude z:1
+threeholebracket  extrude          1  0.000  extrude          extrude x:5, extrude y:5, extrude z:1
+tooltip           axisymmetric     -      -  none             (none: axisymmetric about y (IoU 0.901 >= 0.85))
+topcover          shells           -      -  extrude + bosses (none: shell 100 %)
+tray              extrude          1  0.000  extrude          extrude x:23, extrude y:1, extrude z:28, revolve y:39, stepped x:35
+truss-connector   hybrid           -      -  special          (none: plate 44 %, shell 22 %, mass 16 %, rod 11 %, curved rod)
+wallgroove        plates           -      -  none             (none: plate 100 %)
+wireharness       shells           -      -  none             (none: shell 100 %)

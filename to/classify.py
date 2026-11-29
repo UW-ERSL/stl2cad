@@ -36,7 +36,7 @@ Every test is computed and reported with its threshold; the type follows from al
   area-weighted normal tensor of the TO faces inside the domain), each on a grid in its own frame; patterns too,
   on a grid of the main pitch.
   The direction a type was found along is reported in the input's coordinates.
-  Precedence: 5 (or 1 when also an extrude), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
+  Precedence: 5 (or 1 when also an extrude, or 2 when also stacked prisms with a circular pattern and IoU < AXI_PURE), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
   field; a height field of nearly full depth is also close to a through cut.
   Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
   Patterns (reported, any type; see patterns()): circular C_n (n >= 3) about a frame axis; linear along a frame
@@ -62,7 +62,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import analyze
+import analyze, routes
 
 TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
          7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}
@@ -78,6 +78,8 @@ THIN_CELLS = 5          # at least this many voxels across the thinnest side of 
 AXISYM = 0.85
 AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
                         # every axis: 0.72-0.90 on all three)
+AXI_PURE = 0.95         # an axisymmetric part under this IoU that is also stacked prisms along its axis, with
+                        # a circular pattern about it, is stepped (gear teeth: not revolved); a cup stays 5
 AXI_HIGH = 0.95         # ... or, for an IoU this high, 0.12 above it: a short revolved part revolves onto a
 AXI_CONTRAST_HIGH = 0.12  # large share of itself about its other axes too (0.70 to 0.83 at IoU 0.98)
 SLAB = 2.0
@@ -290,7 +292,7 @@ def slab(V, D, ax, h):
     return float(math.sqrt(proj) / max(depth, h))
 
 
-def decide_global(G):
+def decide_global(G, circ=()):
     """Type from the global tests, with the test that decided and its margins; None when none applies. Where the
     frame axes and TO directions both qualify for a type, the frame axes are used unless a TO direction scores
     more than PREF_EPS better."""
@@ -308,9 +310,15 @@ def decide_global(G):
     ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
     if a5:
         a5 = max(pref(a5, lambda g: g['axisym']), key=lambda g: g['axisym'])
-        if not any(g is a5 for g in ex):     # a part that is also an extrusion along the axis (a gear, a round
+        if any(g is a5 for g in ex):         # a part that is also an extrusion along the axis (a gear, a round
+            ex = [a5]                        # plate, a plain disk) is an extrude, with its circular pattern
+        elif a5['axisym'] < AXI_PURE and a5.get('prism', 0) >= PRISM and any(
+                c['n'] < MAX_N and abs(np.dot(c['direction'], a5['direction'])) > 0.98 for c in circ):
+            n = max(c['n'] for c in circ if abs(np.dot(c['direction'], a5['direction'])) > 0.98)
+            return 2, ('stacked prisms along %s (%.3f) with C%d about it, not revolved: axisymmetric IoU %.3f < %.2f'
+                       % (a5['axis'], a5['prism'], n, a5['axisym'], AXI_PURE)), a5    # a gear with a hub
+        else:
             return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
-        ex = [a5]                            # plate, a plain disk) is an extrude, with its circular pattern
     if ex:
         g = max(pref(ex, lambda g: g['core_full']), key=lambda g: g['core_full'])
         return 1, 'extrude along %s (core full %.3f, one %.3f)' % (g['axis'], g['core_full'], g['one']), g
@@ -650,14 +658,24 @@ def classify(dom_tris, to_tris, res=RES):
     comp = int(ndi.label(V, np.ones((3, 3, 3)))[1])
     cav = int(ndi.label(~V)[1]) - 1                       # enclosed voids (the outside is one component)
     topo = dict(components=comp, cavities=cav, tunnels=comp + cav - chi)
-    t, why, gd = decide_global(G)
+    t, why, gd = decide_global(G, pat['circular'])
+    cf = routes.coplanar_fraction(to_tris)
+    exact, rts = cf >= routes.EXACT_CF, None
+    if exact and t not in (3, 4):            # exact input: the extrude / stepped / revolve route with the fewest
+        axi = [k for k in range(3) if G[k]['axisym'] >= AXISYM]     # features that recreates the part
+        rts = routes.exact_routes(V, D, axi)
+        p = routes.pick(rts)
+        if p:
+            t, why, gd = p['type'], 'exact input: ' + routes.describe(p), G[p['axis']]
     if t == 5:
         pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
     segs, share = None, None
     if t is None:
         segs = segments3d(V, D, lo, h, diag)
         t, why, share = decide_3d(segs)
-    return dict(type=t, type_name=TYPES[t], reason=why, direction=gd['direction'] if gd else None,
+    return dict(type=t, type_name=TYPES[t], reason=why, exact=bool(exact), coplanar=round(cf, 3),
+                routes=[{k: (v if not isinstance(v, np.ndarray) else v.tolist()) for k, v in r.items()} for r in rts]
+                if rts else None, direction=gd['direction'] if gd else None,
                 frame=dict(R=np.round(Rf, 6).tolist(), deviation_deg=np.round(dev, 2).tolist()), pitch=h,
                 shape=list(V.shape), cleanup=clean, topology=topo, patterns=pat, tests=G, shares=share,
                 segments=segs, seconds=round(time.time() - t0, 1))

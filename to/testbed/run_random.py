@@ -21,7 +21,9 @@ def one(case):
         r = classify.classify(analyze.load_stl(fd) @ R.T, analyze.load_stl(ft) @ R.T, classify.RES)
         out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=r['type'],
                    accept=tr.get('accept', []), components=r.get('topology', {}).get('components'),
-                   seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'),
+                   seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'), exact=r.get('exact'),
+                   by_route=r['reason'].startswith('exact input'),
+                   routes=[{k: x[k] for k in ('type', 'axis', 'features', 'ok', 'dropped')} for x in r.get('routes') or []],
                    tests=[{k: t[k] for k in ('axis', 'axisym', 'core_full', 'one', 'full80', 'slab', 'two_layers',
                                              'through', 'step_levels', 'centred', 'anchored') if k in t}
                           for t in r.get('tests', [])])
@@ -35,8 +37,13 @@ def one(case):
 
 
 def right(r):
-    """The type found is the truth, or one the truth also accepts (a lumpy block that is an extrude)."""
-    return r['found'] == r['truth'] or r['found'] in r.get('accept', [])
+    """The type found is the truth, or one the truth also accepts (a lumpy block that is an extrude), or, for exact
+    input decided by a feature-count route, the truth's type also has a valid route (with no fewer features: the
+    route found recreates the part as well, with at most as many features)."""
+    if r['found'] == r['truth'] or r['found'] in r.get('accept', []):
+        return True
+    rs = r.get('routes') or []
+    return r.get('by_route', False) and any(x['ok'] and x['type'] == r['truth'] for x in rs)
 
 
 def report(d):
@@ -56,9 +63,15 @@ def report(d):
         for r in rs:
             if not right(r):
                 wrong[r['found']] += 1
-        lines.append('%-12s %4d %4d %4.0f%%   %s' % (g, len(rs), ok, 100 * ok / len(rs),
+        alt = defaultdict(int)                   # right by another valid route with no more features
+        for r in rs:
+            if right(r) and r['found'] != r['truth'] and r['found'] not in r.get('accept', []):
+                alt[r['found']] += 1
+        lines.append('%-12s %4d %4d %4.0f%%   %s%s' % (g, len(rs), ok, 100 * ok / len(rs),
                                                     ', '.join('%s x%d' % (classify.TYPES.get(k, k), v)
-                                                              for k, v in sorted(wrong.items(), key=lambda kv: -kv[1]))))
+                                                              for k, v in sorted(wrong.items(), key=lambda kv: -kv[1])),
+                                                    ('   [route: %s]' % ', '.join('%s x%d' % (classify.TYPES.get(k, k), v)
+                                                     for k, v in alt.items())) if alt else ''))
     n, ok = len(rows), sum(right(r) for r in rows)
     lines.append('total        %4d %4d %4.0f%%   (%.0f s classification)' % (n, ok, 100 * ok / n,
                                                                          sum(r['seconds'] or 0 for r in rows)))
@@ -75,7 +88,9 @@ def report(d):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('dir'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--report', action='store_true')
+    ap.add_argument('dir'); ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument('--report', action='store_true')
+    ap.add_argument('--tally', type=int, default=25, help='print the pass count by generator every N cases (0: never)')
     ap.add_argument('--redo', nargs='*', default=[], help='generators to classify again (their old rows are dropped)')
     a = ap.parse_args()
     if a.report:
@@ -87,11 +102,28 @@ def main():
     done = {json.loads(l)['case'] for l in open(res)} if os.path.exists(res) else set()
     cases = [c for c in sorted(glob.glob(os.path.join(a.dir, '*', 'truth.json')))]
     cases = [os.path.dirname(c) for c in cases if os.path.basename(os.path.dirname(c)) not in done]
+    rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
+    print('%d to classify, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     from multiprocessing import Pool
     with Pool(a.jobs) as p, open(res, 'a') as f:
-        for out in p.imap_unordered(one, cases):
+        for i, out in enumerate(p.imap_unordered(one, cases), 1):
             f.write(json.dumps(out) + '\n'); f.flush()
-            print('%-22s %2s %s' % (out['case'], out['truth'], out['found']), flush=True)
+            rows.append(out)
+            print('%-22s %2s %2s %s' % (out['case'], out['truth'], out['found'], '' if right(out) else 'WRONG'), flush=True)
+            if a.tally and (i % a.tally == 0 or i == len(cases)):
+                tally(rows, i, len(cases))
+
+
+def tally(rows, i, n):
+    """Running pass count by generator (single-body parts, as in the report)."""
+    by = defaultdict(lambda: [0, 0])
+    for r in rows:
+        if (r.get('components') or 1) <= 1:
+            by[r['generator']][0] += right(r)
+            by[r['generator']][1] += 1
+    tot = [sum(v[0] for v in by.values()), sum(v[1] for v in by.values())]
+    print('---- %d/%d: %s | total %d/%d (%.1f%%)' % (i, n, ', '.join('%s %d/%d' % (g, v[0], v[1]) for g, v in sorted(by.items())),
+                                               tot[0], tot[1], 100 * tot[0] / max(tot[1], 1)), flush=True)
 
 
 if __name__ == '__main__':
