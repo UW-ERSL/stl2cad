@@ -1,0 +1,242 @@
+From e94c132803c9c81f4037e7a338012d80b2f4d62b Mon Sep 17 00:00:00 2001
+From: Claude <claude@local>
+Date: Sun, 29 Nov 2026 13:46:27 -0600
+Subject: [PATCH] File names: NAME_envelope.stl (design domain) and
+ NAME_design.stl (TO result)
+
+The generators (exact_models, gen_random, gen_hybrid) and the noise cache write the new names. analyze.find_pair
+and find_cases read both the new and the old names (*_domain.stl, *_finalIsoBinary.stl), so existing case folders
+and test sets still work; classify, route, validate and analyze --all use find_cases.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ to/README.md               |  3 ++-
+ to/analyze.py              | 29 ++++++++++++++++++++++-------
+ to/classify.py             |  3 +--
+ to/route.py                |  3 +--
+ to/testbed/exact_models.py |  8 ++++----
+ to/testbed/gen_hybrid.py   |  2 +-
+ to/testbed/gen_random.py   |  8 ++++----
+ to/testbed/run_noise.py    |  7 +++++--
+ to/validate.py             |  3 +--
+ 9 files changed, 41 insertions(+), 25 deletions(-)
+
+diff --git a/to/README.md b/to/README.md
+index 61296f8..8a7ddc0 100644
+--- a/to/README.md
++++ b/to/README.md
+@@ -151,7 +151,8 @@ edges carry no relation, so the sketches may be under-defined there.
+ 
+ ## Pattern detection and segmentation (`analyze.py`)
+ 
+-Reads only the two STL files of a case folder (design domain + `*_finalIsoBinary.stl`) and writes
++Reads only the two STL files of a case folder (the envelope `*_envelope.stl`, the design domain, and the design
++`*_design.stl`, the TO result; the old names `*_domain.stl` and `*_finalIsoBinary.stl` are read too) and writes
+ `CASE/results/analysis.json`, `analysis.txt` and `labels.npz` (voxel segment labels). Steps: frame from the
+ domain's face normals; voxels; clean-up (TO outside the domain, voids, islands); symmetry (mirrors, C_n);
+ extrude / height-field / two-layer tests along each frame axis; retained regions (TO = domain); local shape
+diff --git a/to/analyze.py b/to/analyze.py
+index 7d66e57..958f6ce 100644
+--- a/to/analyze.py
++++ b/to/analyze.py
+@@ -1,6 +1,7 @@
+ """Pattern detection and segmentation of a TO result against its design domain (the two STL files only).
+ 
+-A case folder holds the design domain STL and the TO STL (*_finalIsoBinary.stl); nothing else is read.
++A case folder holds the envelope STL (the design domain, *_envelope.stl) and the design STL (the TO result,
++*_design.stl); nothing else is read. The old names (*_domain.stl, *_finalIsoBinary.stl) are read too.
+ 
+   1. Frame: principal directions of the domain's area-weighted face normals (sum of A n n^T). A degenerate pair
+      (cylinder, disk) or triple (cube) is turned to the nearest global axes. The global axes are kept when the
+@@ -87,15 +88,31 @@ def load_stl(f):
+     return np.array(v, float).reshape(-1, 3, 3)
+ 
+ 
++ENVELOPE, DESIGN = '_envelope.stl', '_design.stl'       # file names: NAME_envelope.stl, NAME_design.stl
++
++
++def is_design(f):
++    """The design (TO result) STL of a case: *_design.stl, or the old name *_finalIsoBinary.stl."""
++    b = os.path.basename(f).lower()
++    return b.endswith(DESIGN) or ('finaliso' in b and b.endswith('.stl'))
++
++
+ def find_pair(case):
++    """(envelope STL, design STL) of a case folder: one design STL (is_design) and one other STL."""
+     fs = sorted(glob.glob(os.path.join(case, '*.[sS][tT][lL]')))
+-    to = [f for f in fs if 'finaliso' in os.path.basename(f).lower()]
++    to = [f for f in fs if is_design(f)]
+     dom = [f for f in fs if f not in to]
+     if len(to) != 1 or len(dom) != 1:
+-        raise ValueError('%s: expected one domain STL and one *_finalIsoBinary.stl, found %s' % (case, fs))
++        raise ValueError('%s: expected one *_envelope.stl and one *_design.stl, found %s' % (case, fs))
+     return dom[0], to[0]
+ 
+ 
++def find_cases(root):
++    """Every folder below root that holds a design STL (is_design), sorted."""
++    return sorted({os.path.dirname(f) for f in glob.glob(os.path.join(root, '**', '*.[sS][tT][lL]'), recursive=True)
++                   if is_design(f)})
++
++
+ # ---------------------------------------------------------------- 1. frame
+ 
+ def face_axes(un, area, S, peak=0.2):
+@@ -794,14 +811,12 @@ def report(r):
+ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument('cases', nargs='*')
+-    ap.add_argument('--all', help='analyse every folder below this one that holds a *_finalIsoBinary.stl')
++    ap.add_argument('--all', help='analyse every folder below this one that holds a *_design.stl')
+     ap.add_argument('--res', type=int, default=RES)
+     a = ap.parse_args()
+     cases = list(a.cases)
+     if a.all:
+-        for f in sorted(glob.glob(os.path.join(a.all, '**', '*'), recursive=True)):
+-            if 'finaliso' in os.path.basename(f).lower() and f.lower().endswith('.stl'):
+-                cases.append(os.path.dirname(f))
++        cases += find_cases(a.all)
+     for c in cases:
+         try:
+             analyze(c, a.res)
+diff --git a/to/classify.py b/to/classify.py
+index 5fa0cc4..82be513 100644
+--- a/to/classify.py
++++ b/to/classify.py
+@@ -731,8 +731,7 @@ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument('case', nargs='*'); ap.add_argument('--all'); ap.add_argument('--res', type=int, default=RES)
+     a = ap.parse_args()
+-    cases = a.case or sorted(os.path.dirname(f) for f in
+-                             glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True))
++    cases = a.case or analyze.find_cases(a.all)
+     for c in cases:
+         r = classify_case(c, a.res)
+         pt = ['C%d about %s' % (c['n'], c['axis']) for c in r['patterns']['circular']] + \
+diff --git a/to/route.py b/to/route.py
+index 6270fc0..dee88a5 100644
+--- a/to/route.py
++++ b/to/route.py
+@@ -123,8 +123,7 @@ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument('case', nargs='*'); ap.add_argument('--all')
+     a = ap.parse_args()
+-    cases = a.case or sorted(os.path.dirname(f) for f in
+-                             glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True))
++    cases = a.case or analyze.find_cases(a.all)
+     for c in cases:
+         if not os.path.exists(os.path.join(c, 'results', 'analysis.json')):
+             print('%s: no analysis.json (run analyze.py first)' % c)
+diff --git a/to/testbed/exact_models.py b/to/testbed/exact_models.py
+index 7ab262a..c3fa2cd 100644
+--- a/to/testbed/exact_models.py
++++ b/to/testbed/exact_models.py
+@@ -1,8 +1,8 @@
+ """Exact CAD test models, one per TO type (types 1-11 of the classification slide; lattices are out of scope). Units mm.
+ 
+ Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
+-  NAME_domain.stl            design domain
+-  NAME_finalIsoBinary.stl    the exact "TO" part
++  NAME_envelope.stl          design domain (envelope)
++  NAME_design.stl            the exact "TO" part (design)
+   NAME.step                  the exact part
+   truth.json                 type number, name, regions, parameters
+ 
+@@ -324,9 +324,9 @@ def main():
+         dom = dom.val() if isinstance(dom, cq.Workplane) else dom
+         part = part.val() if isinstance(part, cq.Workplane) else part
+         assert part.isValid(), name
+-        cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_domain.stl'), tolerance=0.02,
++        cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
+                             angularTolerance=0.1)
+-        cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_finalIsoBinary.stl'), tolerance=0.02,
++        cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
+                             angularTolerance=0.1)
+         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '.step'))
+         info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
+diff --git a/to/testbed/gen_hybrid.py b/to/testbed/gen_hybrid.py
+index 85f1378..c1b39cf 100644
+--- a/to/testbed/gen_hybrid.py
++++ b/to/testbed/gen_hybrid.py
+@@ -287,7 +287,7 @@ def make(job):
+         dom = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+         os.makedirs(d, exist_ok=True)
+         base = os.path.basename(d)
+-        for o, f in ((wp(dom), '_domain.stl'), (s, '_finalIsoBinary.stl')):
++        for o, f in ((wp(dom), '_envelope.stl'), (s, '_design.stl')):
+             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
+                                 angularTolerance=0.1)
+         json.dump(dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
+diff --git a/to/testbed/gen_random.py b/to/testbed/gen_random.py
+index dda3a83..d661a1e 100644
+--- a/to/testbed/gen_random.py
++++ b/to/testbed/gen_random.py
+@@ -1,5 +1,5 @@
+ """Randomized exact test models with known types: N instances per generator, written as case folders
+-(NAME_domain.stl, NAME_finalIsoBinary.stl, truth.json) like exact_models.py. Units mm.
++(NAME_envelope.stl, NAME_design.stl, truth.json) like exact_models.py. Units mm.
+ 
+ Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
+ (generator, seed). The type is known by construction. Boundary generators sit near a decision between two
+@@ -531,15 +531,15 @@ def make(job):
+         base = os.path.basename(d)
+         if info.get('mesh'):
+             import trimesh
+-            part.export(os.path.join(d, base + '_finalIsoBinary.stl'))
++            part.export(os.path.join(d, base + '_design.stl'))
+             b = part.bounds
+-            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_domain.stl'))
++            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_envelope.stl'))
+             vol, dvol, ns = part.volume, float(np.prod(b[1] - b[0] + 1)), 1
+         else:
+             dom, part = wp(dom), wp(part)
+             ns = len(part.Solids())
+             assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
+-            for o, f in ((dom, '_domain.stl'), (part, '_finalIsoBinary.stl')):
++            for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
+                 cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
+                                     angularTolerance=0.1)
+             vol, dvol = part.Volume(), dom.Volume()
+diff --git a/to/testbed/run_noise.py b/to/testbed/run_noise.py
+index 5778a4f..8a2d212 100644
+--- a/to/testbed/run_noise.py
++++ b/to/testbed/run_noise.py
+@@ -7,7 +7,7 @@ Noise variants (per_t: elements across the thinnest member; sigma: filter, in el
+   coarse   per_t 2, sigma 1.0
+   wide     per_t 5, sigma 1.5 (heavy rounding)
+   rotated  as base, then rotation 1 of run_classify
+-The noisy STLs are cached in DIR/../noisy/MODEL/VARIANT_finalIsoBinary.stl (the domain stays exact).
++The noisy STLs are cached in DIR/../noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
+ A model passes when every variant gives its type (and direction / patterns as in run_classify); stepped (2) and
+ continuous (3) height fields count as one family (a TO filter turns each step into a ramp; see classify.STEPPED),
+ and a variant with the other one is marked with "~".
+@@ -38,7 +38,10 @@ def write_stl(path, T):
+ def noisy(case, name, kw, dom, part, tmin):
+     d = os.path.join(NOISY, os.path.basename(case))
+     os.makedirs(d, exist_ok=True)
+-    f = os.path.join(d, name.replace(' ', '_').replace('.', '') + '_finalIsoBinary.stl')
++    f = os.path.join(d, name.replace(' ', '_').replace('.', '') + '_design.stl')
++    old = f[:-len('_design.stl')] + '_finalIsoBinary.stl'   # a cache under the old name
++    if not os.path.exists(f) and os.path.exists(old):
++        f = old
+     if not os.path.exists(f):
+         T, info = tonoise.to_like(dom, part, t_min=tmin, **dict(BASE, **kw))
+         write_stl(f, T)
+diff --git a/to/validate.py b/to/validate.py
+index 009d839..4fbe94d 100644
+--- a/to/validate.py
++++ b/to/validate.py
+@@ -136,8 +136,7 @@ def main():
+         r = validate(a.model, a.to, a.standin, a.res)
+         print(report(r))
+         sys.exit(0 if r['ok'] else 1)
+-    for f in sorted(glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True)):
+-        case = os.path.dirname(f)
++    for case in analyze.find_cases(a.all):
+         ms = case_models(case)
+         if not ms:
+             print('%s: no model' % os.path.relpath(case, a.all))
+-- 
+2.43.0
+
