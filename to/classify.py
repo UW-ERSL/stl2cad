@@ -78,6 +78,7 @@ THIN_CELLS = 5          # at least this many voxels across the thinnest side of 
 AXISYM = 0.85
 AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
                         # every axis: 0.72-0.90 on all three)
+ROUTE_SMALL = 3         # exact input: a route of more features than this competes with the member count
 AXI_PURE = 0.95         # an axisymmetric part under this IoU that is also stacked prisms along its axis, with
                         # a circular pattern about it, is stepped (gear teeth: not revolved); a cup stays 5
 AXI_HIGH = 0.95         # ... or, for an IoU this high, 0.12 above it: a short revolved part revolves onto a
@@ -490,9 +491,10 @@ def kinked(P, h):
     return False
 
 
-def decide_3d(segs):
+def decide_3d(segs, count=False):
     """Shares of the member kinds. Joints (node, junction, and a mass smaller than the members it touches) are
-    left out; fragments under FOLD of the part count with their largest member neighbour."""
+    left out; fragments under FOLD of the part count with their largest member neighbour. count: also return the
+    number of members (pieces that are not joints or folded fragments), each one CAD feature."""
     by = {s['id']: s for s in segs}
     member = ('rod', 'curved rod', 'plate', 'shell')
     eff = {}
@@ -520,8 +522,9 @@ def decide_3d(segs):
             v = min(v, ROD_CAP * by[i]['geom_share'])
         share[k] = share.get(k, 0) + v
     tot = sum(share.values())
+    nm = sum(1 for i in eff if by[i]['share'] >= FOLD)
     if tot == 0:
-        return 10, 'retained regions only', {}
+        return (10, 'retained regions only', {}, 0) if count else (10, 'retained regions only', {})
     share = {k: round(v / tot, 3) for k, v in share.items()}
     top = max(share, key=share.get)
     txt = ', '.join('%s %.0f %%' % (k, 100 * v) for k, v in sorted(share.items(), key=lambda x: -x[1]))
@@ -530,9 +533,8 @@ def decide_3d(segs):
                    and by[i]['length'] >= ROD_LT * max(by[i].get('thickness', 0) or 0, 1e-9))
     second = [k for k, v in share.items() if k != top and
               (v >= HYBRID_SHARE or (v >= HYBRID_MIN and members(k) >= 2))]
-    if not second:
-        return KIND_TYPE[top], txt, share
-    return 11, txt, share
+    t = KIND_TYPE[top] if not second else 11
+    return (t, txt, share, nm) if count else (t, txt, share)
 
 
 def to_directions(to, D, lo, h):
@@ -662,18 +664,27 @@ def classify(dom_tris, to_tris, res=RES):
     cav = int(ndi.label(~V)[1]) - 1                       # enclosed voids (the outside is one component)
     topo = dict(components=comp, cavities=cav, tunnels=comp + cav - chi)
     t, why, gd = decide_global(G, pat['circular'])
+    segs, share = None, None
     cf = routes.coplanar_fraction(to_tris)
     exact, rts = cf >= routes.EXACT_CF, None
     if exact and t not in (3, 4):            # exact input: the extrude / stepped / revolve route with the fewest
         axi = [k for k in range(3) if G[k]['axisym'] >= AXISYM]     # features that recreates the part
         rts = routes.exact_routes(V, D, axi)
-        p = routes.pick(rts)
+        p = routes.pick(rts, to)
+        if p and p['features'] > ROUTE_SMALL:    # members (plates, rods, shells: one feature each) may be fewer
+            segs = segments3d(V, D, lo, h, diag)
+            t3, why3, share3, nm = decide_3d(segs, count=True)
+            if t3 in (6, 7, 8, 9, 11) and nm < p['features']:
+                t, why, share, p = t3, '%s (%d members, fewer than the %d features of %s)' % (
+                    why3, nm, p['features'], routes.describe(p)), share3, None
+                gd = None
+            else:
+                segs = None
         if p:
             t, why, gd = p['type'], 'exact input: ' + routes.describe(p), G[p['axis']]
     if t == 5:
         pat['circular'] = [c for c in pat['circular'] if c['n'] < MAX_N]   # every n: a solid of revolution
-    segs, share = None, None
-    if t is None:
+    if t is None and segs is None:
         segs = segments3d(V, D, lo, h, diag)
         t, why, share = decide_3d(segs)
     return dict(type=t, type_name=TYPES[t], reason=why, exact=bool(exact), coplanar=round(cf, 3),

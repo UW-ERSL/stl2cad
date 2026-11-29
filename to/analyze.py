@@ -53,6 +53,7 @@ SYM_SAMPLES = 200000
 FULL = 0.9              # a TO column is full when it fills this fraction of the domain column
 EXTRUDE = (0.80, 0.90)  # (full, one interval) fractions of the columns for an extrude
 HEIGHT = 0.95           # one-interval fraction for a height field
+BASE_FLAT = 2           # voxels: spread of a height field's base (or mid-plane) about its median
 HEIGHT_POS = 0.9        # ... of which centred or anchored
 STEP_LEVELS, STEP_F = 3, 0.9   # stepped (2a): this many depth levels hold this fraction of the columns
 KEEP_W, KEEP_FILL, KEEP_MIN = 0.12, 0.95, 0.005
@@ -363,7 +364,14 @@ def constraint_tests(V, D):
         full = (W & Wd).sum(1) >= FULL * dl
         one = nr == 1
         mid = np.abs((s0 + s1) - (d0 + d1)) <= 3            # in half voxels
-        anch = (np.abs(s0 - d0) <= 1) | (np.abs(s1 - d1) <= 1)
+        # on a flat plane normal to the axis: within BASE_FLAT voxels of the median (along a TO direction the domain's
+        # own faces are oblique, and a corner of wall plates on them is anchored to the domain but has no base)
+        def flat(v, sel):
+            return np.abs(v - np.median(v[sel])) <= BASE_FLAT if sel.any() else sel
+        mid = mid & flat((s0 + s1) / 2.0, mid & one)
+        lo, hi = np.abs(s0 - d0) <= 1, np.abs(s1 - d1) <= 1
+        lo, hi = lo & flat(s0, lo & one), hi & flat(s1, hi & one)
+        anch = lo if (lo & one).sum() >= (hi & one).sum() else hi   # one side: the base
         depth = (s1 - s0)[one]
         lv = np.bincount(depth).astype(float) if len(depth) else np.zeros(1)
         held, rest = 0.0, lv.copy()

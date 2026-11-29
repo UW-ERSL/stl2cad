@@ -220,8 +220,10 @@ cut IoU 0.74) reads as hybrid.
 
 ### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
 
-`gen_random.py` draws 1000 exact models from seeded generators, 80 per basic type and 100 hybrids, plus boundary
-cases (30 gears and 30 near-round thin plates, which are extrudes; 40 revolved cups). `gen_hybrid.py` draws 500
+`gen_random.py` draws 840 exact models from seeded generators: 80 per basic type (20 masses) and 100 hybrids. The
+boundary cases are drawn within their sets: about 10 % gears and 10 % near-round thin plates among the extrudes,
+about 15 % revolved cups among the axisymmetric parts (`variant` in `truth.json`). Plates are placed at an edge of
+the box or at least 8 thicknesses in (a strip of 1.5 to 4 thicknesses reads as mass); height fields are ruled lofts. `gen_hybrid.py` draws 500
 hybrids from 10 templates combining plates, struts, curved rods and ellipsoidal shells, with clear members only
 (rods >= 8 diameters and >= 15 deg off every axis, each plate or shell kind >= 12 % of the volume, each rod kind
 >= 4 %); its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
@@ -263,10 +265,19 @@ about an axis along the route axis (a groove, a counterbore, a round boss), or, 
 through it (a circular pattern of slots); a region of touching features may be up to 4 stacked prisms. Every fit must
 be exact to one voxel: the voxels a feature misses may hold no region thicker than one voxel, so a feature cannot
 absorb a member, a rib or a step. Bosses may total at most half the part. Revolve skins (lattice rasterization)
-may total at most 0.6 of the part's surface voxels. The route with the fewest features is the type (ties: extrude,
-revolve, stepped); with no valid route, the TO decision stands. `run_random.py` counts a case as right when the
+may total at most 0.6 of the part's surface voxels. A cut must be reachable by a tool: a prism cut open at an end
+along its axis, a revolved or radial cut bordering the outside, a stack of prism cuts open at an end and narrowing
+inward (a counterbore, not a hole into a wider cavity: a closed sandwich is not a block minus its core). Extrude and
+stepped routes also need at most 3 % of the part's area on faces whose normal is neither parallel nor perpendicular
+to a frame axis (`off_axis`): voxels cannot tell a round rod lying across a wall from a square bar, the mesh can.
+The route with the fewest features is the type (ties: extrude, revolve, stepped); a route of more than 3 features
+competes with the segment stage, whose members (plates, rods, shells) count one feature each, and the fewer wins.
+With no valid route, the TO decision stands. `run_random.py` counts a case as right when the
 type found is the truth, or when it was decided by a route and the truth's type also has a valid route (the route
-found has no more features); the report marks these as `[route: ...]`.
+found has no more features); the report marks these as `[route: ...]`, and `run_classify.py` marks them `r`.
+The height-field test (`analyze.constraint_tests`) requires a flat base (or mid-plane) normal to the axis: the
+column ends within 2 voxels of their median. Along a TO direction the domain's faces are oblique, and a corner of
+wall plates on them was anchored to the domain without having a base.
 
 Real parts (`exact/`, 47; `testbed/reports/realparts_vs_stl2cad.txt`, beside stl2cad's `exact/cad` routes, which
 `testbed/exact_routes.py` reads): rook revolve + 6 slots (7 features), Gear extrude + 2 cuts, Knuckle extrude +

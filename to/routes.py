@@ -15,7 +15,10 @@ boss, a slot, a pocket, a groove of rectangular section; prism_axis), or, in an 
 revolved feature about an axis along the route axis (a groove, a counterbore, a round boss; revolved_about). A route with any other leftover region does not
 recreate the part with simple features and is rejected. Every fit must also be exact to one voxel: the voxels
 by which a feature misses its region may hold no region thicker than one voxel (thin), so a feature cannot absorb a
-member, a rib or a step of the part, whatever their share of the volume. Extrude and stepped models copy layers of the part, so their
+member, a rib or a step of the part, whatever their share of the volume. A cut must be reachable by a tool: a
+prism cut open at an end along its axis (ends_open), a revolved or radial cut bordering the outside
+(touches_outside), and a stack of prism cuts open at an end and narrowing inward from it (nested: a counterbore,
+not a hole into a wider cavity). Extrude and stepped models copy layers of the part, so their
 leftovers are exact; the revolved image differs from the part by lattice skins on curved faces, which are dropped
 (regions thinner than two voxels). A route is rejected when its skins exceed SKIN_TOL of the part's surface voxels, or when the
 voxels by which its leftover features miss their regions exceed REC_TOL of the part. 'dropped' reports both together
@@ -40,6 +43,9 @@ MAX_FEAT = 40       # a route with more features is not reported
 
 EXACT_CF = 0.5      # exact input: at least this share of the area on triangles with an exactly coplanar
                     # neighbour (CAD tessellations of flat-faced parts 0.8..1; TO isosurfaces <= 0.37)
+
+OFF_TOL = 0.05      # off_axis: |n . axis| within this of 0 or 1 (about 3 deg)
+OFF_MAX = 0.03      # extrude, stepped: at most this share of the area on faces off every frame axis
 
 ORDER = {1: 0, 5: 1, 2: 2}
 NAMES = {1: 'extrude', 2: 'stepped', 5: 'revolve'}
@@ -101,7 +107,48 @@ def revolved_about(C, R, cut, ax):
     return int((W ^ rev).sum())
 
 
-def prism_axis(C, R, cut, dirs=()):
+def ends_open(C, ctx, a):
+    """(low end open, high end open) of the cut region C along crop axis a: the model layer just past C's extent
+    holds at most a tenth of C's projection (or lies past the grid). ctx = (model, slice of C's bounding box)."""
+    model, sl = ctx
+    P = C.any(a)
+    out = []
+    for idx in (sl[a].start - 1, sl[a].stop):
+        if idx < 0 or idx >= model.shape[a]:
+            out.append(True)
+            continue
+        full = list(sl)
+        full[a] = idx
+        out.append(bool((model[tuple(full)] & P).sum() <= 0.1 * P.sum()))
+    return tuple(out)
+
+
+def touches_outside(C, ctx):
+    """The cut region C borders space outside the model (or the grid's edge): a cut a tool can reach."""
+    model, sl = ctx
+    if any(s_.start == 0 or s_.stop == n for s_, n in zip(sl, model.shape)):
+        return True
+    pad = tuple(slice(s_.start - 1, s_.stop + 1) for s_ in sl)
+    Cp = np.zeros([s_.stop - s_.start for s_ in pad], bool)
+    Cp[1:-1, 1:-1, 1:-1] = C
+    ring = ndi.binary_dilation(Cp) & ~Cp
+    return bool((ring & ~model[pad]).any())
+
+
+def nested(S, lo, hi):
+    """Sections S (in order along the axis) of a stacked cut entered from its open end(s): each section deeper
+    in lies within the one before it (a counterbore, a stepped hole), else the cut is an undercut no tool reaches."""
+    def inside(A, B):                        # B within A, to rasterization
+        return (B & ~A).sum() <= 0.05 * B.sum() + 2
+    k = len(S)
+    down = [inside(S[i], S[i + 1]) for i in range(k - 1)]          # from the low end inward
+    up = [inside(S[i + 1], S[i]) for i in range(k - 1)]            # from the high end inward
+    if lo and all(down) or hi and all(up):
+        return True
+    return lo and hi and any(all(down[:m]) and all(up[m:]) for m in range(k))
+
+
+def prism_axis(C, R, cut, dirs=(), ctx=None):
     """Voxels by which the best single feature misses the leftover region C, or None when no feature fits: a prism
     along a frame axis clipped by the model (a cut is C = (the box over its projection along the axis) & model, a
     boss C = that box minus the model, to SIMPLE), else along one of dirs (prism_dir; 'rev<axis>': revolved_about).
@@ -111,11 +158,13 @@ def prism_axis(C, R, cut, dirs=()):
     for a in range(3):
         box = np.broadcast_to(np.expand_dims(C.any(a), a), C.shape)
         ref = (box & R) if cut else (box & ~R)
-        if n >= SIMPLE * ref.sum() and thin(ref & ~C):
+        if n >= SIMPLE * ref.sum() and thin(ref & ~C) and (not cut or ctx is None or any(ends_open(C, ctx, a))):
             e = int(ref.sum()) - n
             best = e if best is None else min(best, e)
     if best is not None:
         return best
+    if cut and ctx is not None and not touches_outside(C, ctx):
+        return None
     for d in dirs:
         e = revolved_about(C, R, cut, int(d[3])) if isinstance(d, str) else prism_dir(C, R, cut, d)
         if e is not None:
@@ -123,21 +172,27 @@ def prism_axis(C, R, cut, dirs=()):
     return best
 
 
-def stacked(C, R, cut):
+def stacked(C, R, cut, ctx=None):
     """Fewest stacked prism features (prism_axis on each run of identical layers along one axis) that make up C,
-    or None when no axis gives at most STACK_MAX."""
+    or None when no axis gives at most STACK_MAX. A stacked cut must be open at an end along the axis and narrow
+    inward from it (nested)."""
     best = None
     for a in range(3):
         Ca, Ra = np.moveaxis(C, a, -1), np.moveaxis(R, a, -1)
-        n, err = 0, 0
+        n, err, S = 0, 0, []
         for z0, z1 in runs(Ca):
             if not Ca[..., z0].any():
                 continue
             e = prism_axis(Ca[..., z0:z1], Ra[..., z0:z1], cut)
             n, err = (n + 1, err + e) if e is not None else (STACK_MAX + 1, err)
+            S.append(Ca[..., z0])
             if n > STACK_MAX:
                 break
-        if n <= STACK_MAX and (best is None or n < best[0]):
+        if n > STACK_MAX:
+            continue
+        if cut and ctx is not None and not nested(S, *ends_open(C, ctx, a)):
+            continue
+        if best is None or n < best[0]:
             best = (n, err)
     return best
 
@@ -156,12 +211,12 @@ def leftovers(M, model, cut, skins, dirs=None):
             dropped += int(C.sum())
             continue
         vol += int(C.sum())
-        e = prism_axis(C, model[sl], cut, tuple(dirs(sl, C)) if dirs else ())
+        e = prism_axis(C, model[sl], cut, tuple(dirs(sl, C)) if dirs else (), (model, sl))
         if e is not None:
             count += 1
             misfit += e
             continue
-        k = stacked(C, model[sl], cut)        # touching features (a face pocket and an end step): stacked prisms
+        k = stacked(C, model[sl], cut, (model, sl))   # touching features (a face pocket and an end step)
         if k is None:
             return count, dropped, misfit, False, vol
         count += k[0]
@@ -276,7 +331,25 @@ def exact_routes(V, D, axes_axisym=()):
     return out
 
 
-def pick(rs):
+def off_axis(tris):
+    """Area share of the part's faces (triangles, in the frame) whose normal is neither parallel nor perpendicular
+    to some frame axis, to OFF_TOL. An extrusion with prism cuts and bosses along frame axes, chamfers and fillets
+    on edges along frame axes included, has none; a round rod lying across the extrusion, or any face sloped in two
+    directions, has many. Voxels cannot tell a round rod from a square bar of the same width at a few voxels."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    a = np.linalg.norm(n, axis=1)
+    ok = a > 0
+    n, a = n[ok] / a[ok, None], a[ok]
+    c = np.abs(n)                                            # |n . e_k| for the three frame axes
+    good = ((c < OFF_TOL) | (c > 1 - OFF_TOL)).any(1)
+    return float(a[~good].sum() / max(a.sum(), 1e-12))
+
+
+def pick(rs, tris=None):
+    """The valid route with the fewest features (ties: extrude, revolve, stepped). With the part's triangles in
+    the frame (tris), extrude and stepped routes also need off_axis(tris) <= OFF_MAX."""
+    if tris is not None and off_axis(tris) > OFF_MAX:
+        rs = [r for r in rs if r['type'] == 5]
     ok = [r for r in rs if r['ok']]
     if not ok:
         return None

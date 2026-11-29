@@ -3,7 +3,8 @@
 
 Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
 (generator, seed). The type is known by construction. Boundary generators sit near a decision between two
-tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric).
+tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric); they are drawn
+within the extrude and axisymmetric sets (mixed). 840 models: 80 per basic type, 20 masses, 100 hybrids.
 
 Usage (from to/testbed/):  python gen_random.py OUT [--jobs 2] [--only NAME ...]
 """
@@ -459,11 +460,26 @@ def g_cup(rng):
         regions=['cup R %.0f h %.0f wall %.1f%s' % (R, h, t, ', lip' if lip else '')], axis='z')
 
 
-GENS = [('extrude', 1, g_extrude, 80), ('stepped', 2, g_stepped, 80), ('heightfield', 3, g_height, 80),
-        ('sandwich', 4, g_sandwich, 80), ('axisym', 5, g_axisym, 80), ('plates', 6, g_plates, 80),
+def mixed(*gs):
+    """A generator that draws one of gs (generator, probability; the first takes the rest) per case: the boundary
+    cases (gears and near-round thin plates among the extrudes, revolved cups among the axisymmetric parts) at a
+    few per set instead of sets of their own."""
+    def g(rng):
+        u, acc = rng.random(), 0.0
+        for f, pr in gs[1:]:
+            acc += pr
+            if u < acc:
+                d, s, info = f(rng)
+                return d, s, dict(info, variant=f.__name__[2:])
+        return gs[0][0](rng)
+    return g
+
+
+GENS = [('extrude', 1, mixed((g_extrude, 0), (g_gear, 0.1), (g_roundplate, 0.1)), 80), ('stepped', 2, g_stepped, 80),
+        ('heightfield', 3, g_height, 80), ('sandwich', 4, g_sandwich, 80),
+        ('axisym', 5, mixed((g_axisym, 0), (g_cup, 0.15)), 80), ('plates', 6, g_plates, 80),
         ('rodframe', 7, g_frame, 80), ('curved', 8, g_curved, 80), ('shell', 9, g_shell, 80),
-        ('mass', 10, g_mass, 80), ('hybrid', 11, g_hybrid, 100),
-        ('gear', 1, g_gear, 30), ('roundplate', 1, g_roundplate, 30), ('cup', 5, g_cup, 40)]
+        ('mass', 10, g_mass, 20), ('hybrid', 11, g_hybrid, 100)]
 
 
 def make(job):

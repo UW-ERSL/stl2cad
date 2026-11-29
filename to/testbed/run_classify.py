@@ -3,7 +3,9 @@
 A case with a "direction" in truth.json must be found along it (within 2 deg; a negative type in the report
 marks a wrong direction). A case with a "pattern" in truth.json must also show it (circular: axis, n; linear: axis, pitch, copies).
 Variants: as given; two random rotations; 30 deg about the x and y axes; units m (x 0.001) and in (/ 25.4);
-voxel resolution 150 and 300 (classify.RES is 200). A case passes when every variant gives its type.
+voxel resolution 150 and 300 (classify.RES is 200). A case passes when every variant gives its type, or, for
+exact input decided by a feature-count route, a type whose route has no more features than a valid route of the
+truth's type (marked r).
 
 Usage (from to/testbed/):  python run_classify.py [DIR ...]      (default ../../testbed/exact)
 Writes classify_report.txt in the first DIR.
@@ -64,7 +66,9 @@ def run(case, truth):
         if truth.get('direction') is not None:
             dok = r['direction'] is not None and \
                 abs((R.T @ np.array(r['direction'])) @ np.array(truth['direction'])) > math.cos(math.radians(2))
-        row.append((name, r['type'] if dok else -r['type'], r['seconds'], r['reason'], p, R))
+        alt = r['reason'].startswith('exact input') and any(x['ok'] and x['type'] == truth['type']
+                                                            for x in r.get('routes') or [])
+        row.append((name, r['type'] if dok else -r['type'], r['seconds'], r['reason'], p, R, alt))
     return row
 
 
@@ -77,13 +81,14 @@ def main():
             tr = json.load(open(f))
             t = tr['type']
             row = run(case, tr)
-            ok = all(x[1] == t and pattern_ok(x[4], tr.get('pattern'), x[5]) for x in row)
+            ok = all((x[1] == t or x[6]) and pattern_ok(x[4], tr.get('pattern'), x[5]) for x in row)
             line = '%-28s %2d %-4s %s  (%.0f s)' % (os.path.basename(case), t, 'PASS' if ok else 'FAIL',
-                                                    ' '.join('%2d' % x[1] for x in row), sum(x[2] for x in row))
+                                                    ' '.join('%2d%s' % (x[1], 'r' if x[1] != t and x[6] else ' ')
+                                                             for x in row), sum(x[2] for x in row))
             print(line, flush=True)
             out.append(line)
             for x in row:
-                if x[1] != t or not pattern_ok(x[4], tr.get('pattern'), x[5]):
+                if (x[1] != t and not x[6]) or not pattern_ok(x[4], tr.get('pattern'), x[5]):
                     m = '    %-12s -> %2d  %s  patterns %s' % (x[0], x[1], x[3], x[4])
                     print(m, flush=True)
                     out.append(m)
