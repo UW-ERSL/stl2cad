@@ -2,6 +2,9 @@
  "type": 1,
  "type_name": "extrude",
  "reason": "extrude along z (core full 1.000, one 0.965)",
+ "exact": false,
+ "coplanar": 0.302,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -70,6 +73,7 @@
    "slab": 0.237,
    "area": 0.000804,
    "through": 0.496,
+   "prism": 0.066,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.221,
    "area": 0.002398,
    "through": 0.496,
+   "prism": 0.392,
    "direction": [
     0.0,
     1.0,
@@ -106,7 +111,7 @@
    "two_layers": 0.002,
    "section_iou": 0.983,
    "centred": 0.995,
-   "anchored": 0.979,
+   "anchored": 0.978,
    "step_levels": 0.998,
    "core_full": 1.0,
    "full80": 0.96,
@@ -114,6 +119,7 @@
    "slab": 2.482,
    "area": 0.002476,
    "through": 0.96,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -124,5 +130,5 @@
  "shares": null,
  "segments": null,
  "seconds": 2.2,
- "case": "../casestudies/cantilever/Case1"
+ "case": "..\\..\\casestudies\\cantilever\\Case1"
 }

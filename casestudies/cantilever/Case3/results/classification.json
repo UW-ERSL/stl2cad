@@ -2,6 +2,9 @@
  "type": 1,
  "type_name": "extrude",
  "reason": "extrude along z (core full 1.000, one 0.930)",
+ "exact": false,
+ "coplanar": 0.272,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -70,6 +73,7 @@
    "slab": 0.237,
    "area": 0.000806,
    "through": 0.301,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.221,
    "area": 0.002406,
    "through": 0.301,
+   "prism": 0.035,
    "direction": [
     0.0,
     1.0,
@@ -106,7 +111,7 @@
    "two_layers": 0.006,
    "section_iou": 0.962,
    "centred": 0.991,
-   "anchored": 0.917,
+   "anchored": 0.915,
    "step_levels": 0.984,
    "core_full": 1.0,
    "full80": 0.903,
@@ -114,6 +119,7 @@
    "slab": 1.972,
    "area": 0.001568,
    "through": 0.923,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -127,8 +133,8 @@
    "two": 0.157,
    "two_layers": 0.0,
    "section_iou": 0.125,
-   "centred": 0.358,
-   "anchored": 0.564,
+   "centred": 0.049,
+   "anchored": 0.322,
    "step_levels": 0.305,
    "core_full": 0.097,
    "full80": 0.127,
@@ -136,6 +142,7 @@
    "slab": 0.251,
    "area": 0.000912,
    "through": 0.326,
+   "prism": 0.0,
    "direction": [
     -0.992118,
     0.125299,
@@ -149,8 +156,8 @@
    "two": 0.475,
    "two_layers": 0.135,
    "section_iou": 0.089,
-   "centred": 0.238,
-   "anchored": 0.934,
+   "centred": 0.011,
+   "anchored": 0.56,
    "step_levels": 0.857,
    "core_full": 0.0,
    "full80": 0.003,
@@ -158,6 +165,7 @@
    "slab": 1.241,
    "area": 0.002484,
    "through": 0.304,
+   "prism": 0.0,
    "direction": [
     -0.125301,
     -0.992118,
@@ -167,6 +175,6 @@
  ],
  "shares": null,
  "segments": null,
- "seconds": 4.4,
- "case": "../casestudies/cantilever/Case3"
+ "seconds": 4.5,
+ "case": "..\\..\\casestudies\\cantilever\\Case3"
 }

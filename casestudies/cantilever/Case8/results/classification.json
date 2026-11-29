@@ -2,6 +2,9 @@
  "type": 3,
  "type_name": "height field",
  "reason": "height field along z (slab 2.35, one 0.999, centred 1.000, step levels 0.691)",
+ "exact": false,
+ "coplanar": 0.115,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -62,7 +65,7 @@
    "two_layers": 0.045,
    "section_iou": 0.116,
    "centred": 0.049,
-   "anchored": 0.4,
+   "anchored": 0.281,
    "step_levels": 0.483,
    "core_full": 0.01,
    "full80": 0.036,
@@ -70,6 +73,7 @@
    "slab": 0.181,
    "area": 0.000465,
    "through": 0.255,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.028,
    "area": 0.001695,
    "through": 0.209,
+   "prism": 0.0,
    "direction": [
     0.0,
     1.0,
@@ -106,7 +111,7 @@
    "two_layers": 0.0,
    "section_iou": 0.236,
    "centred": 1.0,
-   "anchored": 0.074,
+   "anchored": 0.071,
    "step_levels": 0.691,
    "core_full": 0.033,
    "full80": 0.112,
@@ -114,6 +119,7 @@
    "slab": 2.355,
    "area": 0.002081,
    "through": 0.352,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -127,8 +133,8 @@
    "two": 0.163,
    "two_layers": 0.001,
    "section_iou": 0.023,
-   "centred": 0.146,
-   "anchored": 0.825,
+   "centred": 0.029,
+   "anchored": 0.02,
    "step_levels": 0.352,
    "core_full": 0.121,
    "full80": 0.132,
@@ -136,6 +142,7 @@
    "slab": 0.251,
    "area": 0.000692,
    "through": 0.235,
+   "prism": 0.022,
    "direction": [
     0.989154,
     -0.146659,
@@ -149,8 +156,8 @@
    "two": 0.62,
    "two_layers": 0.441,
    "section_iou": 0.055,
-   "centred": 0.074,
-   "anchored": 0.741,
+   "centred": 0.01,
+   "anchored": 0.293,
    "step_levels": 0.894,
    "core_full": 0.002,
    "full80": 0.008,
@@ -158,6 +165,7 @@
    "slab": 1.049,
    "area": 0.00182,
    "through": 0.205,
+   "prism": 0.0,
    "direction": [
     0.146726,
     0.98914,
@@ -167,6 +175,6 @@
  ],
  "shares": null,
  "segments": null,
- "seconds": 2.9,
- "case": "../casestudies/cantilever/Case8"
+ "seconds": 3.7,
+ "case": "..\\..\\casestudies\\cantilever\\Case8"
 }

@@ -2,6 +2,9 @@
  "type": 3,
  "type_name": "height field",
  "reason": "height field along z (slab 3.02, one 0.997, centred 1.000, step levels 0.726)",
+ "exact": false,
+ "coplanar": 0.278,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -70,6 +73,7 @@
    "slab": 0.237,
    "area": 0.000805,
    "through": 0.399,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.221,
    "area": 0.002402,
    "through": 0.399,
+   "prism": 0.0,
    "direction": [
     0.0,
     1.0,
@@ -106,7 +111,7 @@
    "two_layers": 0.0,
    "section_iou": 0.401,
    "centred": 1.0,
-   "anchored": 0.321,
+   "anchored": 0.32,
    "step_levels": 0.726,
    "core_full": 0.265,
    "full80": 0.35,
@@ -114,6 +119,7 @@
    "slab": 3.024,
    "area": 0.00368,
    "through": 0.522,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -127,8 +133,8 @@
    "two": 0.279,
    "two_layers": 0.0,
    "section_iou": 0.356,
-   "centred": 0.25,
-   "anchored": 0.769,
+   "centred": 0.02,
+   "anchored": 0.239,
    "step_levels": 0.348,
    "core_full": 0.294,
    "full80": 0.278,
@@ -136,6 +142,7 @@
    "slab": 0.259,
    "area": 0.000973,
    "through": 0.414,
+   "prism": 0.104,
    "direction": [
     0.991825,
     -0.127603,
@@ -149,8 +156,8 @@
    "two": 0.779,
    "two_layers": 0.456,
    "section_iou": 0.242,
-   "centred": 0.605,
-   "anchored": 0.991,
+   "centred": 0.224,
+   "anchored": 0.278,
    "step_levels": 0.83,
    "core_full": 0.146,
    "full80": 0.125,
@@ -158,6 +165,7 @@
    "slab": 1.241,
    "area": 0.002481,
    "through": 0.4,
+   "prism": 0.0,
    "direction": [
     0.127604,
     0.991824,
@@ -167,6 +175,6 @@
  ],
  "shares": null,
  "segments": null,
- "seconds": 5.1,
- "case": "../casestudies/cantilever/Case6"
+ "seconds": 5.0,
+ "case": "..\\..\\casestudies\\cantilever\\Case6"
 }

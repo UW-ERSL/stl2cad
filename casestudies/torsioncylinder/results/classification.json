@@ -1,7 +1,10 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "shell 77 %, curved rod 14 %, mass 6 %, rod 4 %",
+ "reason": "shell 30 %, plate 26 %, rod 22 %, curved rod 16 %, mass 6 %",
+ "exact": false,
+ "coplanar": 0.022,
+ "routes": null,
  "direction": null,
  "frame": {
   "R": [
@@ -68,8 +71,8 @@
    "two": 0.6,
    "two_layers": 0.126,
    "section_iou": 0.0,
-   "centred": 0.19,
-   "anchored": 0.4,
+   "centred": 0.104,
+   "anchored": 0.027,
    "step_levels": 0.758,
    "core_full": 0.028,
    "full80": 0.064,
@@ -77,6 +80,7 @@
    "slab": 1.72,
    "area": 0.006547,
    "through": 0.222,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -90,8 +94,8 @@
    "two": 0.61,
    "two_layers": 0.122,
    "section_iou": 0.0,
-   "centred": 0.195,
-   "anchored": 0.391,
+   "centred": 0.106,
+   "anchored": 0.028,
    "step_levels": 0.742,
    "core_full": 0.028,
    "full80": 0.065,
@@ -99,6 +103,7 @@
    "slab": 1.712,
    "area": 0.006484,
    "through": 0.224,
+   "prism": 0.0,
    "direction": [
     0.0,
     1.0,
@@ -113,7 +118,7 @@
    "two_layers": 0.004,
    "section_iou": 0.001,
    "centred": 0.0,
-   "anchored": 0.552,
+   "anchored": 0.377,
    "step_levels": 0.713,
    "core_full": 0.0,
    "full80": 0.0,
@@ -121,6 +126,7 @@
    "slab": 0.669,
    "area": 0.00443,
    "through": 0.162,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -134,8 +140,8 @@
    "two": 0.372,
    "two_layers": 0.054,
    "section_iou": 0.048,
-   "centred": 0.018,
-   "anchored": 0.409,
+   "centred": 0.002,
+   "anchored": 0.077,
    "step_levels": 0.692,
    "core_full": 0.0,
    "full80": 0.001,
@@ -143,6 +149,7 @@
    "slab": 0.783,
    "area": 0.005013,
    "through": 0.18,
+   "prism": 0.0,
    "direction": [
     0.026213,
     0.163268,
@@ -156,8 +163,8 @@
    "two": 0.267,
    "two_layers": 0.031,
    "section_iou": 0.0,
-   "centred": 0.08,
-   "anchored": 0.449,
+   "centred": 0.004,
+   "anchored": 0.05,
    "step_levels": 0.731,
    "core_full": 0.002,
    "full80": 0.008,
@@ -165,6 +172,7 @@
    "slab": 1.967,
    "area": 0.008241,
    "through": 0.18,
+   "prism": 0.0,
    "direction": [
     -0.223507,
     -0.96064,
@@ -178,8 +186,8 @@
    "two": 0.251,
    "two_layers": 0.039,
    "section_iou": 0.001,
-   "centred": 0.107,
-   "anchored": 0.435,
+   "centred": 0.007,
+   "anchored": 0.055,
    "step_levels": 0.751,
    "core_full": 0.011,
    "full80": 0.037,
@@ -187,6 +195,7 @@
    "slab": 1.944,
    "area": 0.008364,
    "through": 0.173,
+   "prism": 0.0,
    "direction": [
     -0.974164,
     0.225787,
@@ -195,10 +204,11 @@
   }
  ],
  "shares": {
-  "shell": 0.772,
-  "curved rod": 0.136,
-  "rod": 0.035,
-  "mass": 0.058
+  "shell": 0.295,
+  "plate": 0.257,
+  "curved rod": 0.164,
+  "rod": 0.222,
+  "mass": 0.062
  },
  "segments": [
   {
@@ -953,7 +963,8 @@
     -0.088
    ],
    "flatness": 0.261,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.877
   },
   {
    "id": 35,
@@ -976,7 +987,8 @@
     0.1
    ],
    "flatness": 0.272,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.9
   },
   {
    "id": 36,
@@ -998,7 +1010,8 @@
     -0.073
    ],
    "flatness": 0.272,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.889
   },
   {
    "id": 37,
@@ -1145,7 +1158,8 @@
     0.105
    ],
    "flatness": 0.277,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.885
   },
   {
    "id": 44,
@@ -1410,9 +1424,9 @@
    ],
    "thickness": 0.0054,
    "kind": "junction",
-   "joins": "shell"
+   "joins": "plate"
   }
  ],
- "seconds": 14.3,
- "case": "../casestudies/torsioncylinder"
+ "seconds": 14.4,
+ "case": "..\\..\\casestudies\\torsioncylinder"
 }

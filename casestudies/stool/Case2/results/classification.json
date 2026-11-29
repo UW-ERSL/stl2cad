@@ -2,6 +2,9 @@
  "type": 6,
  "type_name": "plates",
  "reason": "plate 100 %",
+ "exact": false,
+ "coplanar": 0.32,
+ "routes": null,
  "direction": null,
  "frame": {
   "R": [
@@ -77,6 +80,7 @@
    "slab": 0.945,
    "area": 0.008941,
    "through": 0.271,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -99,6 +103,7 @@
    "slab": 0.945,
    "area": 0.008944,
    "through": 0.271,
+   "prism": 0.0,
    "direction": [
     0.0,
     1.0,
@@ -113,7 +118,7 @@
    "two_layers": 0.0,
    "section_iou": 0.613,
    "centred": 0.654,
-   "anchored": 0.831,
+   "anchored": 0.809,
    "step_levels": 0.688,
    "core_full": 0.668,
    "full80": 0.583,
@@ -121,6 +126,7 @@
    "slab": 0.564,
    "area": 0.00319,
    "through": 0.76,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -134,8 +140,8 @@
    "two": 0.064,
    "two_layers": 0.014,
    "section_iou": 0.065,
-   "centred": 0.792,
-   "anchored": 0.097,
+   "centred": 0.736,
+   "anchored": 0.037,
    "step_levels": 0.797,
    "core_full": 0.1,
    "full80": 0.112,
@@ -143,6 +149,7 @@
    "slab": 1.39,
    "area": 0.012284,
    "through": 0.25,
+   "prism": 0.0,
    "direction": [
     0.684632,
     0.728889,
@@ -156,8 +163,8 @@
    "two": 0.062,
    "two_layers": 0.012,
    "section_iou": 0.066,
-   "centred": 0.809,
-   "anchored": 0.097,
+   "centred": 0.758,
+   "anchored": 0.035,
    "step_levels": 0.788,
    "core_full": 0.1,
    "full80": 0.112,
@@ -165,6 +172,7 @@
    "slab": 1.376,
    "area": 0.012298,
    "through": 0.25,
+   "prism": 0.0,
    "direction": [
     -0.728888,
     0.684631,
@@ -342,6 +350,6 @@
    "section": 0.581
   }
  ],
- "seconds": 22.4,
- "case": "../casestudies/stool/Case2"
+ "seconds": 26.3,
+ "case": "..\\..\\casestudies\\stool\\Case2"
 }

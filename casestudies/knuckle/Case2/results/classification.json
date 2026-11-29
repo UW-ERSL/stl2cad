@@ -1,7 +1,10 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "mass 56 %, plate 38 %, shell 6 %",
+ "reason": "mass 56 %, plate 41 %, shell 3 %",
+ "exact": false,
+ "coplanar": 0.164,
+ "routes": null,
  "direction": null,
  "frame": {
   "R": [
@@ -57,8 +60,8 @@
    "two": 0.751,
    "two_layers": 0.0,
    "section_iou": 0.0,
-   "centred": 0.983,
-   "anchored": 0.591,
+   "centred": 0.978,
+   "anchored": 0.359,
    "step_levels": 0.469,
    "core_full": 0.253,
    "full80": 0.303,
@@ -66,6 +69,7 @@
    "slab": 1.241,
    "area": 0.002506,
    "through": 0.38,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -79,8 +83,8 @@
    "two": 0.129,
    "two_layers": 0.0,
    "section_iou": 0.0,
-   "centred": 0.08,
-   "anchored": 0.755,
+   "centred": 0.079,
+   "anchored": 0.255,
    "step_levels": 0.612,
    "core_full": 0.121,
    "full80": 0.097,
@@ -88,6 +92,7 @@
    "slab": 1.113,
    "area": 0.002518,
    "through": 0.327,
+   "prism": 0.051,
    "direction": [
     0.0,
     1.0,
@@ -102,7 +107,7 @@
    "two_layers": 0.0,
    "section_iou": 0.549,
    "centred": 0.996,
-   "anchored": 0.598,
+   "anchored": 0.371,
    "step_levels": 0.562,
    "core_full": 0.626,
    "full80": 0.551,
@@ -110,6 +115,7 @@
    "slab": 1.664,
    "area": 0.0025,
    "through": 0.739,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -119,8 +125,8 @@
  ],
  "shares": {
   "mass": 0.56,
-  "plate": 0.382,
-  "shell": 0.058
+  "plate": 0.414,
+  "shell": 0.026
  },
  "segments": [
   {
@@ -335,7 +341,8 @@
     0.651
    ],
    "flatness": 0.271,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.798
   },
   {
    "id": 13,
@@ -353,7 +360,8 @@
     0.644
    ],
    "flatness": 0.272,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.809
   },
   {
    "id": 14,
@@ -544,6 +552,6 @@
    "joins": "plate"
   }
  ],
- "seconds": 8.3,
- "case": "../casestudies/knuckle/Case2"
+ "seconds": 6.7,
+ "case": "..\\..\\casestudies\\knuckle\\Case2"
 }

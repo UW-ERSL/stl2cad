@@ -2,6 +2,9 @@
  "type": 3,
  "type_name": "height field",
  "reason": "height field along z (slab 2.91, one 0.998, centred 0.999, step levels 0.705)",
+ "exact": false,
+ "coplanar": 0.212,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -70,6 +73,7 @@
    "slab": 0.215,
    "area": 0.000666,
    "through": 0.366,
+   "prism": 0.056,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.187,
    "area": 0.00227,
    "through": 0.321,
+   "prism": 0.0,
    "direction": [
     0.0,
     1.0,
@@ -114,6 +119,7 @@
    "slab": 2.906,
    "area": 0.003402,
    "through": 0.428,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -127,8 +133,8 @@
    "two": 0.181,
    "two_layers": 0.0,
    "section_iou": 0.207,
-   "centred": 0.193,
-   "anchored": 0.754,
+   "centred": 0.02,
+   "anchored": 0.184,
    "step_levels": 0.355,
    "core_full": 0.226,
    "full80": 0.224,
@@ -136,6 +142,7 @@
    "slab": 0.245,
    "area": 0.000874,
    "through": 0.348,
+   "prism": 0.0,
    "direction": [
     0.992992,
     -0.118135,
@@ -149,8 +156,8 @@
    "two": 0.738,
    "two_layers": 0.481,
    "section_iou": 0.181,
-   "centred": 0.388,
-   "anchored": 0.971,
+   "centred": 0.188,
+   "anchored": 0.258,
    "step_levels": 0.878,
    "core_full": 0.094,
    "full80": 0.079,
@@ -158,6 +165,7 @@
    "slab": 1.21,
    "area": 0.002358,
    "through": 0.319,
+   "prism": 0.0,
    "direction": [
     0.118109,
     0.992973,
@@ -168,5 +176,5 @@
  "shares": null,
  "segments": null,
  "seconds": 4.1,
- "case": "../casestudies/cantilever/Case5"
+ "case": "..\\..\\casestudies\\cantilever\\Case5"
 }

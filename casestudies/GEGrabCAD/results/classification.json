@@ -1,7 +1,10 @@
 {
  "type": 11,
  "type_name": "hybrid",
- "reason": "mass 82 %, plate 15 %, shell 3 %",
+ "reason": "mass 82 %, plate 18 %",
+ "exact": false,
+ "coplanar": 0.175,
+ "routes": null,
  "direction": null,
  "frame": {
   "R": [
@@ -57,8 +60,8 @@
    "two": 0.123,
    "two_layers": 0.014,
    "section_iou": 0.155,
-   "centred": 0.05,
-   "anchored": 0.988,
+   "centred": 0.006,
+   "anchored": 0.47,
    "step_levels": 0.415,
    "core_full": 0.036,
    "full80": 0.108,
@@ -66,6 +69,7 @@
    "slab": 1.035,
    "area": 10.046383,
    "through": 0.494,
+   "prism": 0.0,
    "direction": [
     1.0,
     0.0,
@@ -79,8 +83,8 @@
    "two": 0.556,
    "two_layers": 0.085,
    "section_iou": 0.484,
-   "centred": 0.458,
-   "anchored": 0.72,
+   "centred": 0.319,
+   "anchored": 0.096,
    "step_levels": 0.326,
    "core_full": 0.492,
    "full80": 0.517,
@@ -88,6 +92,7 @@
    "slab": 0.645,
    "area": 7.136114,
    "through": 0.504,
+   "prism": 0.068,
    "direction": [
     0.0,
     1.0,
@@ -101,8 +106,8 @@
    "two": 0.381,
    "two_layers": 0.346,
    "section_iou": 0.031,
-   "centred": 0.737,
-   "anchored": 0.986,
+   "centred": 0.4,
+   "anchored": 0.659,
    "step_levels": 0.459,
    "core_full": 0.494,
    "full80": 0.482,
@@ -110,6 +115,7 @@
    "slab": 3.64,
    "area": 17.971471,
    "through": 0.633,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -123,8 +129,8 @@
    "two": 0.474,
    "two_layers": 0.04,
    "section_iou": 0.343,
-   "centred": 0.393,
-   "anchored": 0.86,
+   "centred": 0.078,
+   "anchored": 0.053,
    "step_levels": 0.502,
    "core_full": 0.509,
    "full80": 0.523,
@@ -132,6 +138,7 @@
    "slab": 0.819,
    "area": 8.19118,
    "through": 0.505,
+   "prism": 0.0,
    "direction": [
     0.022451,
     -0.996968,
@@ -145,8 +152,8 @@
    "two": 0.159,
    "two_layers": 0.027,
    "section_iou": 0.068,
-   "centred": 0.221,
-   "anchored": 0.97,
+   "centred": 0.019,
+   "anchored": 0.096,
    "step_levels": 0.404,
    "core_full": 0.161,
    "full80": 0.228,
@@ -154,6 +161,7 @@
    "slab": 1.497,
    "area": 12.154654,
    "through": 0.505,
+   "prism": 0.0,
    "direction": [
     -0.974498,
     -0.038466,
@@ -167,8 +175,8 @@
    "two": 0.335,
    "two_layers": 0.268,
    "section_iou": 0.037,
-   "centred": 0.61,
-   "anchored": 0.976,
+   "centred": 0.255,
+   "anchored": 0.325,
    "step_levels": 0.496,
    "core_full": 0.456,
    "full80": 0.448,
@@ -176,6 +184,7 @@
    "slab": 3.599,
    "area": 18.898142,
    "through": 0.597,
+   "prism": 0.0,
    "direction": [
     -0.222887,
     0.051937,
@@ -185,8 +194,7 @@
  ],
  "shares": {
   "mass": 0.818,
-  "plate": 0.154,
-  "shell": 0.028
+  "plate": 0.182
  },
  "segments": [
   {
@@ -254,7 +262,8 @@
     0.846
    ],
    "flatness": 0.255,
-   "kind": "shell"
+   "kind": "plate",
+   "flat_core": 0.91
   },
   {
    "id": 5,
@@ -357,6 +366,6 @@
    "section": 0.763
   }
  ],
- "seconds": 16.1,
- "case": "../casestudies/GEGrabCAD"
+ "seconds": 15.7,
+ "case": "..\\..\\casestudies\\GEGrabCAD"
 }

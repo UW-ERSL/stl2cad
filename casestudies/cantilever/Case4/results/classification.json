@@ -2,6 +2,9 @@
  "type": 3,
  "type_name": "height field",
  "reason": "height field along z (slab 3.22, one 0.995, centred 0.999, step levels 0.877)",
+ "exact": false,
+ "coplanar": 0.374,
+ "routes": null,
  "direction": [
   0.0,
   0.0,
@@ -70,6 +73,7 @@
    "slab": 0.237,
    "area": 0.000804,
    "through": 0.801,
+   "prism": 0.168,
    "direction": [
     1.0,
     0.0,
@@ -92,6 +96,7 @@
    "slab": 1.221,
    "area": 0.002398,
    "through": 0.801,
+   "prism": 0.284,
    "direction": [
     0.0,
     1.0,
@@ -114,6 +119,7 @@
    "slab": 3.219,
    "area": 0.004164,
    "through": 0.922,
+   "prism": 0.0,
    "direction": [
     0.0,
     0.0,
@@ -123,6 +129,6 @@
  ],
  "shares": null,
  "segments": null,
- "seconds": 2.8,
- "case": "../casestudies/cantilever/Case4"
+ "seconds": 2.9,
+ "case": "..\\..\\casestudies\\cantilever\\Case4"
 }
