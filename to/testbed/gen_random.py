@@ -391,6 +391,9 @@ def g_mass(rng):
     return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(regions=['%d lobes' % k])
 
 
+TRUSS_D = 6        # g_hybrid planar truss: every rod piece between nodes at least this many diameters
+
+
 def g_hybrid(rng):
     k = rng.integers(3)
     if k == 0:                                                  # plate + rods to a node
@@ -414,7 +417,8 @@ def g_hybrid(rng):
     s = wp(box(S, S * 0.6, t).union(box(t, S * 0.6, S * 0.6)))
     y = S * 0.3
     top = S * 0.55
-    xs = np.linspace(t + 3, S - 6, int(rng.integers(3, 6)))
+    nmax = 1 + int((S - t - 9) // (2 * TRUSS_D * 2 * r))         # apexes >= 2 TRUSS_D diameters apart: every rod
+    xs = np.linspace(t + 3, S - 6, int(rng.integers(2, max(2, nmax) + 1)))   # piece between nodes >= TRUSS_D d
     for i in range(len(xs) - 1):
         s = s.fuse(rod((xs[i], y, t - 1), ((xs[i] + xs[i + 1]) / 2, y, top), r))
         s = s.fuse(rod(((xs[i] + xs[i + 1]) / 2, y, top), (xs[i + 1], y, t - 1), r))

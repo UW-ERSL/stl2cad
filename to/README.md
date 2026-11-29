@@ -242,7 +242,10 @@ Results (classify.py at this commit, RES 200, one random rotation each):
 
 `06_plates` in the exact regression now reads as stepped (stacked prisms): every face of it, the brace included,
 is parallel or normal to z, so two extrusions along z are fewer features than four plates. The generated plate
-sets tilt their brace out of all three axes. Known gaps: planar trusses on plates (the truss is absorbed into
+sets tilt their brace out of all three axes. Planar trusses: a proper rod (node-to-node length, its segment length
+plus one thickness, >= 5 thicknesses) is a member at any share and is not folded into its neighbour as a fragment
+under FOLD; the template keeps every rod piece between nodes >= 6 diameters (38 of 39 planar-truss hybrids pass,
+12 before). Known gaps: planar trusses on plates (the truss is absorbed into
 the plates; needs a structure layer), struts and arches of 5 to 10 % of the volume beside a plate, and curved
 legs under a dome that disappear from the member list although the part is still hybrid.
 

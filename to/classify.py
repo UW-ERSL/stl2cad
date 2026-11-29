@@ -103,6 +103,7 @@ HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate 
                         # truss: 1 to 5 % of the volume)
 ROD_LT = 5.0            # a proper rod: length >= this x thickness
 FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
+                        # (not a proper rod: length >= ROD_LT x thickness)
 SAMPLES = 3000
 RIDGE_DEPTH = 0.6       # a medial sample's depth >= this x the largest depth within 2 voxels
 ROD_T = 0.45            # s2 / s1 below this: rod
@@ -496,6 +497,13 @@ def kinked(P, h):
     return False
 
 
+def is_proper(s):
+    """A proper rod: node-to-node length >= ROD_LT x thickness. A rod segment ends where its node regions begin,
+    so its length plus one thickness (half a node at each end) is the member's length."""
+    t = s.get('thickness') or 0
+    return bool(s.get('length')) and t > 0 and s['length'] + t >= ROD_LT * t
+
+
 def orientations(segs, tol_deg=20):
     """Number of distinct plate orientations among the plate segments (normals more than tol_deg apart)."""
     ns = []
@@ -526,7 +534,8 @@ def decide_3d(segs, count=False):
             joint = True                         # a flat or bulky piece between a node and its rods: the joint
         if joint and nb:
             continue                             # joints: in no share
-        if s['share'] < FOLD and nb:
+        proper = k in ('rod', 'curved rod') and is_proper(s)
+        if s['share'] < FOLD and nb and not proper:   # a proper rod is a member at any share (a truss of thin rods)
             k = max(nb, key=lambda n: n['share'])['kind']
         elif k in ('node', 'junction'):
             k = s['joins']
@@ -538,15 +547,14 @@ def decide_3d(segs, count=False):
             v = min(v, ROD_CAP * by[i]['geom_share'])
         share[k] = share.get(k, 0) + v
     tot = sum(share.values())
-    nm = sum(1 for i in eff if by[i]['share'] >= FOLD)
+    nm = sum(1 for i in eff if by[i]['share'] >= FOLD or (eff[i] in ('rod', 'curved rod') and is_proper(by[i])))
     if tot == 0:
         return (10, 'retained regions only', {}, 0) if count else (10, 'retained regions only', {})
     share = {k: round(v / tot, 3) for k, v in share.items()}
     top = max(share, key=share.get)
     txt = ', '.join('%s %.0f %%' % (k, 100 * v) for k, v in sorted(share.items(), key=lambda x: -x[1]))
-    def members(k):                          # proper rods of kind k: length >= ROD_LT x thickness
-        return sum(1 for i, kk in eff.items() if kk == k and by[i].get('length')
-                   and by[i]['length'] >= ROD_LT * max(by[i].get('thickness', 0) or 0, 1e-9))
+    def members(k):                          # proper rods of kind k (is_proper)
+        return sum(1 for i, kk in eff.items() if kk == k and is_proper(by[i]))
     second = [k for k, v in share.items() if k != top and
               (v >= HYBRID_SHARE or (v >= HYBRID_MIN and members(k) >= 2))]
     t = KIND_TYPE[top] if not second else 11
@@ -693,8 +701,7 @@ def classify(dom_tris, to_tris, res=RES):
             #                                    feature each) may be fewer; a single member is itself an extrude
             segs = segments3d(V, D, lo, h, diag)
             t3, why3, share3, nm = decide_3d(segs, count=True)
-            proper = sum(1 for s_ in segs if s_.get('kind') in ('rod', 'curved rod') and s_.get('length')
-                         and s_['length'] >= ROD_LT * max(s_.get('thickness') or 0, 1e-9))
+            proper = sum(1 for s_ in segs if s_.get('kind') in ('rod', 'curved rod') and is_proper(s_))
             struct = proper >= 2 or 'shell' in share3 or orientations(segs) >= 2    # rods >= 5 thicknesses long
             if nm >= MEMBERS_MIN and nm < p['features'] and t3 in (6, 7, 8, 9, 11) and struct:   # mass: no member
                 t, why, share, p = t3, '%s (%d members, fewer than the %d features of %s)' % (
