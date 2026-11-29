@@ -1,0 +1,98 @@
+From f3a606d3391dd34692f8f3b172520f7e0cad4808 Mon Sep 17 00:00:00 2001
+From: Claude <claude@local>
+Date: Sun, 29 Nov 2026 09:28:40 -0600
+Subject: [PATCH] Rod kink fix; generator fixes (ruled height-field loft, plate
+ strips of at least 8 thicknesses)
+
+classify.kinked(): the cut is scanned in 1 % steps with 3 voxels left out on each side (the node); two straight
+rods merged at a node were read as a curved rod when no cut fell near the node. gen_random: height fields from a
+ruled loft (the smooth loft overshot below the flat base); axis plates at an edge or leaving strips of at least
+8 thicknesses (strips of 1.5 to 4 thicknesses read as mass).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ to/classify.py           |  9 ++++++---
+ to/testbed/gen_random.py | 17 ++++++++++++-----
+ 2 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/to/classify.py b/to/classify.py
+index 233a516..04ec132 100644
+--- a/to/classify.py
++++ b/to/classify.py
+@@ -93,6 +93,7 @@ TWO = 0.6
+ ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
+ STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
+ CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
++KINK_GAP = 3            # kinked(): voxels left out on each side of the cut (the node)
+ KINK = 0.33             # ... unless two straight pieces (bend < KINK x CURVE each) explain it: rods meeting at a node
+ HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
+ HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate with a few thin rods or a planar
+@@ -475,13 +476,15 @@ def bend(P, h):
+ 
+ def kinked(P, h):
+     """A bent medial path that is two straight pieces: some split along the chord leaves both pieces with
+-    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none)."""
++    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none). The cut is
++    scanned in steps of 1 % of the points, and KINK_GAP voxels on each side of it (the node) are left out: a cut a
++    few voxels off the node leaves a hook of the other rod on one piece, which bends it past the limit."""
+     c = P.mean(0)
+     a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
+     t = (P - c) @ a
+-    for q in np.linspace(0.2, 0.8, 13):
++    for q in np.linspace(0.1, 0.9, 81):
+         cut = np.quantile(t, q)
+-        A, B = P[t <= cut], P[t > cut]
++        A, B = P[t <= cut - KINK_GAP * h], P[t > cut + KINK_GAP * h]
+         if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
+             return True
+     return False
+diff --git a/to/testbed/gen_random.py b/to/testbed/gen_random.py
+index f6f8298..b13634b 100644
+--- a/to/testbed/gen_random.py
++++ b/to/testbed/gen_random.py
+@@ -103,8 +103,10 @@ def g_stepped(rng):
+ 
+ 
+ def g_height(rng):
+-    """Plate whose thickness varies continuously in x and in y (loft of sections along x, each with a top edge
+-    that varies along y), centred or anchored, with optional holes: not a prism along any axis."""
++    """Plate whose thickness varies continuously in x and in y (ruled loft of sections along x, each with a top
++    edge that varies along y), centred or anchored, with optional holes: not a prism along any axis. The loft is
++    ruled: a smooth loft through the sections overshoots between them (an anchored plate dipped up to 11 below its
++    flat base and rose to 33 at a largest thickness of 19)."""
+     L, W = rng.uniform(80, 160), rng.uniform(30, 80)
+     nx, ny = int(rng.integers(4, 8)), int(rng.integers(3, 6))
+     while True:
+@@ -122,7 +124,7 @@ def g_height(rng):
+         e = [cq.Edge.makeSpline(bot), cq.Edge.makeLine(bot[-1], top[-1]),
+              cq.Edge.makeSpline(top[::-1]), cq.Edge.makeLine(top[0], bot[0])]
+         secs.append(cq.Wire.assembleEdges(e))
+-    s = cq.Solid.makeLoft(secs, ruled=False)
++    s = cq.Solid.makeLoft(secs, ruled=True)
+     for x, y, r in holes_in(rng, 0.1 * L, 0.15 * W, 0.9 * L, 0.85 * W, int(rng.integers(0, 4)), 3, W / 5):
+         s = s.cut(cq.Solid.makeCylinder(r, H + 2, cq.Vector(x, y, -1)))
+     bb = s.BoundingBox()
+@@ -170,12 +172,17 @@ def g_axisym(rng):
+         regions=['%d radius steps, bore %.1f' % (n, ri)], axis='z')
+ 
+ 
++STRIP = 8          # g_plates: a plate cut by another keeps at least this many thicknesses on each side
++
++
+ def g_plates(rng):
+     S = rng.uniform(80, 150, 3)
+     t = rng.uniform(3, 8)
+     parts = []
+-    for ax in range(3):                                        # one plate per axis, random position
+-        lo = rng.uniform(0, S[ax] - t) if rng.random() < 0.5 else (0 if rng.random() < 0.5 else S[ax] - t)
++    for ax in range(3):                                        # one plate per axis, at an edge of the box or far
++        m = STRIP * t                                          # enough in that the plates it crosses keep strips
++        inner = rng.random() < 0.5 and S[ax] - t - 2 * m > 0  # of >= STRIP t on both sides (a strip of 1.5 to 4 t
++        lo = rng.uniform(m, S[ax] - t - m) if inner else (0 if rng.random() < 0.5 else S[ax] - t)  # is no plate)
+         d = list(S); o = [0, 0, 0]
+         d[ax] = t; o[ax] = lo
+         parts.append(box(*d, *o))
+-- 
+2.43.0
+
