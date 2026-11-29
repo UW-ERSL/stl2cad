@@ -460,24 +460,30 @@ def g_cup(rng):
         regions=['cup R %.0f h %.0f wall %.1f%s' % (R, h, t, ', lip' if lip else '')], axis='z')
 
 
-def mixed(*gs):
-    """A generator that draws one of gs (generator, probability; the first takes the rest) per case: the boundary
-    cases (gears and near-round thin plates among the extrudes, revolved cups among the axisymmetric parts) at a
-    few per set instead of sets of their own."""
-    def g(rng):
-        u, acc = rng.random(), 0.0
-        for f, pr in gs[1:]:
-            acc += pr
-            if u < acc:
-                d, s, info = f(rng)
-                return d, s, dict(info, variant=f.__name__[2:])
-        return gs[0][0](rng)
-    return g
+def mixed(rng, gs):
+    """Draw one of gs (generator, probability; the first takes the rest) for this case: the boundary cases (gears
+    and near-round thin plates among the extrudes, revolved cups among the axisymmetric parts) at a few per set
+    instead of sets of their own. Module-level generators, so that jobs pickle (Windows spawns its workers)."""
+    u, acc = rng.random(), 0.0
+    for f, pr in gs[1:]:
+        acc += pr
+        if u < acc:
+            d, s, info = f(rng)
+            return d, s, dict(info, variant=f.__name__[2:])
+    return gs[0][0](rng)
 
 
-GENS = [('extrude', 1, mixed((g_extrude, 0), (g_gear, 0.1), (g_roundplate, 0.1)), 80), ('stepped', 2, g_stepped, 80),
+def g_extrude_mix(rng):
+    return mixed(rng, ((g_extrude, 0), (g_gear, 0.1), (g_roundplate, 0.1)))
+
+
+def g_axisym_mix(rng):
+    return mixed(rng, ((g_axisym, 0), (g_cup, 0.15)))
+
+
+GENS = [('extrude', 1, g_extrude_mix, 80), ('stepped', 2, g_stepped, 80),
         ('heightfield', 3, g_height, 80), ('sandwich', 4, g_sandwich, 80),
-        ('axisym', 5, mixed((g_axisym, 0), (g_cup, 0.15)), 80), ('plates', 6, g_plates, 80),
+        ('axisym', 5, g_axisym_mix, 80), ('plates', 6, g_plates, 80),
         ('rodframe', 7, g_frame, 80), ('curved', 8, g_curved, 80), ('shell', 9, g_shell, 80),
         ('mass', 10, g_mass, 20), ('hybrid', 11, g_hybrid, 100)]
 
