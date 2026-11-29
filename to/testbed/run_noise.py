@@ -7,7 +7,7 @@ Noise variants (per_t: elements across the thinnest member; sigma: filter, in el
   coarse   per_t 2, sigma 1.0
   wide     per_t 5, sigma 1.5 (heavy rounding)
   rotated  as base, then rotation 1 of run_classify
-The noisy STLs are cached in DIR/../noisy/MODEL/VARIANT_finalIsoBinary.stl (the domain stays exact).
+The noisy STLs are cached in DIR/../noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
 A model passes when every variant gives its type (and direction / patterns as in run_classify); stepped (2) and
 continuous (3) height fields count as one family (a TO filter turns each step into a ramp; see classify.STEPPED),
 and a variant with the other one is marked with "~".
@@ -38,7 +38,10 @@ def write_stl(path, T):
 def noisy(case, name, kw, dom, part, tmin):
     d = os.path.join(NOISY, os.path.basename(case))
     os.makedirs(d, exist_ok=True)
-    f = os.path.join(d, name.replace(' ', '_').replace('.', '') + '_finalIsoBinary.stl')
+    f = os.path.join(d, name.replace(' ', '_').replace('.', '') + '_design.stl')
+    old = f[:-len('_design.stl')] + '_finalIsoBinary.stl'   # a cache under the old name
+    if not os.path.exists(f) and os.path.exists(old):
+        f = old
     if not os.path.exists(f):
         T, info = tonoise.to_like(dom, part, t_min=tmin, **dict(BASE, **kw))
         write_stl(f, T)

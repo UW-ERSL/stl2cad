@@ -1,8 +1,8 @@
 """Exact CAD test models, one per TO type (types 1-11 of the classification slide; lattices are out of scope). Units mm.
 
 Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
-  NAME_domain.stl            design domain
-  NAME_finalIsoBinary.stl    the exact "TO" part
+  NAME_envelope.stl          design domain (envelope)
+  NAME_design.stl            the exact "TO" part (design)
   NAME.step                  the exact part
   truth.json                 type number, name, regions, parameters
 
@@ -324,9 +324,9 @@ def main():
         dom = dom.val() if isinstance(dom, cq.Workplane) else dom
         part = part.val() if isinstance(part, cq.Workplane) else part
         assert part.isValid(), name
-        cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_domain.stl'), tolerance=0.02,
+        cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
                             angularTolerance=0.1)
-        cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_finalIsoBinary.stl'), tolerance=0.02,
+        cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
                             angularTolerance=0.1)
         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '.step'))
         info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),

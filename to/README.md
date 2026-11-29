@@ -151,7 +151,8 @@ edges carry no relation, so the sketches may be under-defined there.
 
 ## Pattern detection and segmentation (`analyze.py`)
 
-Reads only the two STL files of a case folder (design domain + `*_finalIsoBinary.stl`) and writes
+Reads only the two STL files of a case folder (the envelope `*_envelope.stl`, the design domain, and the design
+`*_design.stl`, the TO result; the old names `*_domain.stl` and `*_finalIsoBinary.stl` are read too) and writes
 `CASE/results/analysis.json`, `analysis.txt` and `labels.npz` (voxel segment labels). Steps: frame from the
 domain's face normals; voxels; clean-up (TO outside the domain, voids, islands); symmetry (mirrors, C_n);
 extrude / height-field / two-layer tests along each frame axis; retained regions (TO = domain); local shape

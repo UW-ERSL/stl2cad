@@ -287,7 +287,7 @@ def make(job):
         dom = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
         os.makedirs(d, exist_ok=True)
         base = os.path.basename(d)
-        for o, f in ((wp(dom), '_domain.stl'), (s, '_finalIsoBinary.stl')):
+        for o, f in ((wp(dom), '_envelope.stl'), (s, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
         json.dump(dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,

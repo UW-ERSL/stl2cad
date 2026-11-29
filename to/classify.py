@@ -731,8 +731,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('case', nargs='*'); ap.add_argument('--all'); ap.add_argument('--res', type=int, default=RES)
     a = ap.parse_args()
-    cases = a.case or sorted(os.path.dirname(f) for f in
-                             glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True))
+    cases = a.case or analyze.find_cases(a.all)
     for c in cases:
         r = classify_case(c, a.res)
         pt = ['C%d about %s' % (c['n'], c['axis']) for c in r['patterns']['circular']] + \

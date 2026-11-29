@@ -136,8 +136,7 @@ def main():
         r = validate(a.model, a.to, a.standin, a.res)
         print(report(r))
         sys.exit(0 if r['ok'] else 1)
-    for f in sorted(glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True)):
-        case = os.path.dirname(f)
+    for case in analyze.find_cases(a.all):
         ms = case_models(case)
         if not ms:
             print('%s: no model' % os.path.relpath(case, a.all))

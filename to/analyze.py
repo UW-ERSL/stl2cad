@@ -1,6 +1,7 @@
 """Pattern detection and segmentation of a TO result against its design domain (the two STL files only).
 
-A case folder holds the design domain STL and the TO STL (*_finalIsoBinary.stl); nothing else is read.
+A case folder holds the envelope STL (the design domain, *_envelope.stl) and the design STL (the TO result,
+*_design.stl); nothing else is read. The old names (*_domain.stl, *_finalIsoBinary.stl) are read too.
 
   1. Frame: principal directions of the domain's area-weighted face normals (sum of A n n^T). A degenerate pair
      (cylinder, disk) or triple (cube) is turned to the nearest global axes. The global axes are kept when the
@@ -87,13 +88,29 @@ def load_stl(f):
     return np.array(v, float).reshape(-1, 3, 3)
 
 
+ENVELOPE, DESIGN = '_envelope.stl', '_design.stl'       # file names: NAME_envelope.stl, NAME_design.stl
+
+
+def is_design(f):
+    """The design (TO result) STL of a case: *_design.stl, or the old name *_finalIsoBinary.stl."""
+    b = os.path.basename(f).lower()
+    return b.endswith(DESIGN) or ('finaliso' in b and b.endswith('.stl'))
+
+
 def find_pair(case):
+    """(envelope STL, design STL) of a case folder: one design STL (is_design) and one other STL."""
     fs = sorted(glob.glob(os.path.join(case, '*.[sS][tT][lL]')))
-    to = [f for f in fs if 'finaliso' in os.path.basename(f).lower()]
+    to = [f for f in fs if is_design(f)]
     dom = [f for f in fs if f not in to]
     if len(to) != 1 or len(dom) != 1:
-        raise ValueError('%s: expected one domain STL and one *_finalIsoBinary.stl, found %s' % (case, fs))
+        raise ValueError('%s: expected one *_envelope.stl and one *_design.stl, found %s' % (case, fs))
     return dom[0], to[0]
+
+
+def find_cases(root):
+    """Every folder below root that holds a design STL (is_design), sorted."""
+    return sorted({os.path.dirname(f) for f in glob.glob(os.path.join(root, '**', '*.[sS][tT][lL]'), recursive=True)
+                   if is_design(f)})
 
 
 # ---------------------------------------------------------------- 1. frame
@@ -794,14 +811,12 @@ def report(r):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cases', nargs='*')
-    ap.add_argument('--all', help='analyse every folder below this one that holds a *_finalIsoBinary.stl')
+    ap.add_argument('--all', help='analyse every folder below this one that holds a *_design.stl')
     ap.add_argument('--res', type=int, default=RES)
     a = ap.parse_args()
     cases = list(a.cases)
     if a.all:
-        for f in sorted(glob.glob(os.path.join(a.all, '**', '*'), recursive=True)):
-            if 'finaliso' in os.path.basename(f).lower() and f.lower().endswith('.stl'):
-                cases.append(os.path.dirname(f))
+        cases += find_cases(a.all)
     for c in cases:
         try:
             analyze(c, a.res)

@@ -123,8 +123,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('case', nargs='*'); ap.add_argument('--all')
     a = ap.parse_args()
-    cases = a.case or sorted(os.path.dirname(f) for f in
-                             glob.glob(os.path.join(a.all, '**', '*_finalIsoBinary.stl'), recursive=True))
+    cases = a.case or analyze.find_cases(a.all)
     for c in cases:
         if not os.path.exists(os.path.join(c, 'results', 'analysis.json')):
             print('%s: no analysis.json (run analyze.py first)' % c)

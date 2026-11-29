@@ -1,5 +1,5 @@
 """Randomized exact test models with known types: N instances per generator, written as case folders
-(NAME_domain.stl, NAME_finalIsoBinary.stl, truth.json) like exact_models.py. Units mm.
+(NAME_envelope.stl, NAME_design.stl, truth.json) like exact_models.py. Units mm.
 
 Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
 (generator, seed). The type is known by construction. Boundary generators sit near a decision between two
@@ -508,15 +508,15 @@ def make(job):
         base = os.path.basename(d)
         if info.get('mesh'):
             import trimesh
-            part.export(os.path.join(d, base + '_finalIsoBinary.stl'))
+            part.export(os.path.join(d, base + '_design.stl'))
             b = part.bounds
-            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_domain.stl'))
+            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_envelope.stl'))
             vol, dvol, ns = part.volume, float(np.prod(b[1] - b[0] + 1)), 1
         else:
             dom, part = wp(dom), wp(part)
             ns = len(part.Solids())
             assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
-            for o, f in ((dom, '_domain.stl'), (part, '_finalIsoBinary.stl')):
+            for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
                 cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                     angularTolerance=0.1)
             vol, dvol = part.Volume(), dom.Volume()
