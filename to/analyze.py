@@ -66,6 +66,7 @@ DIR_COS = 0.94          # same direction (20 deg)
 SMOOTH_DEG = 35.0       # touching segments of one type closer than this in direction are one segment
 MIN_SEG = 0.003
 FLAT = 0.2              # plate: RMS distance of the mid-surface from its plane < FLAT x thickness
+CORE = 0.7              # ... or this share of it within 2 FLAT x thickness of one plane (a plate carrying a dome's rim)
 STRAIGHT = 0.04         # rod: RMS distance of the axis points from their line < STRAIGHT x length
 HYBRID_SHARE = 0.15
 PURE_SHARE = 0.75
@@ -96,6 +97,28 @@ def find_pair(case):
 
 # ---------------------------------------------------------------- 1. frame
 
+def face_axes(un, area, S, peak=0.2):
+    """Two orthogonal directions in the plane spanned by S (3 x 2) along which the faces in that plane are
+    aligned: the area-weighted mode of their in-plane angles modulo 90 deg. None when no clear mode (a cylinder's
+    side: its normals cover every angle)."""
+    c = un @ S
+    inp = np.linalg.norm(c, axis=1) > math.cos(math.radians(2))
+    if area[inp].sum() < 0.05 * area.sum():
+        return None
+    th = np.degrees(np.arctan2(c[inp, 1], c[inp, 0])) % 90.0
+    hist, edges = np.histogram(th, bins=180, range=(0, 90), weights=area[inp])
+    hist = hist + np.roll(hist, 1) + np.roll(hist, -1)                 # 1.5 deg window, wrapping at 90
+    k = int(np.argmax(hist))
+    if hist[k] < peak * area[inp].sum():
+        return None
+    w = area[inp] * (np.abs(((th - (edges[k] + 0.25) + 45) % 90) - 45) < 1.0)
+    f = np.radians(4 * th)                                             # mean angle mod 90 (wraps at 0 / 90)
+    t = math.atan2(float((w * np.sin(f)).sum()), float((w * np.cos(f)).sum())) / 4
+    u = S @ np.array([math.cos(t), math.sin(t)])
+    v = S @ np.array([-math.sin(t), math.cos(t)])
+    return u, v
+
+
 def frame(tris):
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     a = np.linalg.norm(n, axis=1)
@@ -118,6 +141,11 @@ def frame(tris):
             R[:, g[0]] = S[:, 0]
             continue
         P = S @ S.T                               # projector on the span
+        if len(g) == 2:                           # a square section: the faces' own directions in the span
+            Q = face_axes(n[ok] / a[ok, None], a[ok], S)
+            if Q is not None:
+                R[:, g[0]], R[:, g[1]] = Q
+                continue
         used = []
         for k in g:
             cand = [(np.linalg.norm(P[:, e]), e) for e in range(3) if e not in used]
@@ -601,6 +629,18 @@ def describe(L, info, V, D, sh, lo, h):
                 seg['normal'] = np.round(n * np.sign(n[np.argmax(np.abs(n))]), 3).tolist()
                 seg['flatness'] = round(rms / max(seg['thickness'], h), 3)
                 seg['kind'] = 'plate' if seg['flatness'] < FLAT else 'shell'
+                if seg['kind'] == 'shell':          # a flat plate carrying the rim of a dome or wall it meets:
+                    Q, tk = P, max(seg['thickness'], h)          # flat if its best CORE share of points is
+                    for _ in range(3):                           # (trimmed refit of the plane)
+                        cq_ = Q.mean(0)
+                        nq = np.linalg.eigh(np.cov((Q - cq_).T))[1][:, 0]
+                        d = np.abs((P - cq_) @ nq)
+                        Q = P[d <= np.quantile(d, CORE)]
+                    d = np.abs((P - cq_) @ nq)
+                    core = d <= np.quantile(d, CORE)
+                    if float(np.sqrt(np.mean(d[core] ** 2))) / tk < FLAT and (d <= 2 * FLAT * tk).mean() >= CORE:
+                        seg['kind'] = 'plate'
+                        seg['flat_core'] = round(float((d <= 2 * FLAT * tk).mean()), 3)
             elif inf['type'] == 'rod':
                 a = Ev[:, 0]
                 t = (P - c) @ a

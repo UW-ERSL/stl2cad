@@ -14,11 +14,14 @@
 
 Every test is computed and reported with its threshold; the type follows from all of them:
 
-  Frame and voxels: analyze.frame, analyze.voxelize, analyze.cleanup; pitch = max(diagonal / RES,
-  (box volume / MAX_VOX)^(1/3)).
+  Frame and voxels: analyze.frame, analyze.voxelize, analyze.cleanup; pitch = max(min(diagonal / RES,
+  thinnest side / THIN_CELLS), (box volume / MAX_VOX)^(1/3)); finer when the typical member thickness 2 V / A
+  is under MEMBER_CELLS voxels (within MEMBER_VOX), and finer again (REFINE times) when the voxels hold less
+  than VOL_MATCH of the part's volume (thin walls).
   Global tests, per frame axis a:
     axisym  IoU of the TO with its revolved image about a (occupancy of each (r, z) ring >= 1/2), axis through
-            the domain's or the TO's centroid; >= AXISYM and >= the next frame axis + AXI_CONTRAST -> 5
+            the domain's or the TO's centroid; >= AXISYM and >= the next frame axis + AXI_CONTRAST (or, at
+            >= AXI_HIGH, + AXI_CONTRAST_HIGH) -> 5, unless the extrude test also passes along a -> 1
     slab    sqrt(TO area projected along a) / domain depth along a: the part is a sheet across a when
             >= SLAB (a compact mass is a height field along any axis, but not a sheet)
     columns analyze.constraint_tests: full, one interval, centred/anchored, step levels, two layers
@@ -27,11 +30,13 @@ Every test is computed and reported with its threshold; the type follows from al
             sheet and one >= 0.95 and centred or anchored >= 0.9                       -> 2 (step levels >= 0.9) or 3
             sheet and two layers >= 0.6 (axis: the largest area of two-layer columns)  -> 4
     through IoU of the TO with the domain cut by the TO's outline along a; >= THROUGH -> 1 (after 2/3, 4)
+    prism   share of the TO's surface crossings along a on sharp planes normal to a (any number of runs per
+            column); >= PRISM -> 2, stacked prisms (exact CAD: overhangs, floating levels)
   The same tests run along the TO's own directions that are not frame axes (to_directions: eigenvectors of the
   area-weighted normal tensor of the TO faces inside the domain), each on a grid in its own frame; patterns too,
   on a grid of the main pitch.
   The direction a type was found along is reported in the input's coordinates.
-  Precedence: 5, 1 (extrude), 2/3, 4, 1 (through cut). An axisymmetric part with a flat base is also a height
+  Precedence: 5 (or 1 when also an extrude), 1 (extrude), 2/3, 4, 1 (through cut), 2 (stacked prisms). An axisymmetric part with a flat base is also a height
   field; a height field of nearly full depth is also close to a through cut.
   Topology (reported): components, enclosed cavities, tunnels (from the Euler number).
   Patterns (reported, any type; see patterns()): circular C_n (n >= 3) about a frame axis; linear along a frame
@@ -65,9 +70,16 @@ KIND_TYPE = {'plate': 6, 'rod': 7, 'curved rod': 8, 'shell': 9, 'mass': 10}
 
 RES = 200
 MAX_VOX = 3e6
+MEMBER_CELLS = 3.5      # at least this many voxels across the typical member (2 V / A), within MEMBER_VOX
+MEMBER_VOX = 1.2e7
+VOL_MATCH = 0.85        # the voxels hold at least this share of the part's volume, else a finer grid (thin
+REFINE, REFINE_F, REFINE_VOX = 2, 1.6, 2.4e7   # walls: an enclosure, a cup), at most REFINE times
+THIN_CELLS = 5          # at least this many voxels across the thinnest side of the box (a 3 mm tray, 355 mm wide)
 AXISYM = 0.85
 AXI_CONTRAST = 0.3      # ... and this much above the next frame axis (a compact mass revolves onto itself about
                         # every axis: 0.72-0.90 on all three)
+AXI_HIGH = 0.95         # ... or, for an IoU this high, 0.12 above it: a short revolved part revolves onto a
+AXI_CONTRAST_HIGH = 0.12  # large share of itself about its other axes too (0.70 to 0.83 at IoU 0.98)
 SLAB = 2.0
 EXTRUDE = (0.95, 0.9, 0.7)  # core full, one interval, full80 (all columns): extrude (or the domain minus a cut)
 EDGE = 3                # voxels eroded from the TO's outline for core full (the filter rounds the edges)
@@ -79,8 +91,10 @@ TWO = 0.6
 ROD_CAP = 2.0           # a rod's share is at most this x pi r^2 L / the part's volume (nodes, fillets)
 STUB_ROD = 2.0          # a rod segment shorter than this many diameters is a mass (the neck between two lobes)
 CURVE = 0.04            # curved rod: sagitta / length >= this (a bend of about 18 deg over the member)
+KINK = 0.33             # ... unless two straight pieces (bend < KINK x CURVE each) explain it: rods meeting at a node
 HYBRID_SHARE = 0.10     # a second kind with this share of the members' volume makes a hybrid (joints excluded)
-HYBRID_MIN = 0.05       # ... or this share in two or more proper rods (thin rods: 0.08 of a plate + rods part)
+HYBRID_MIN = 0.01       # ... or this share in two or more proper rods (a plate with a few thin rods or a planar
+                        # truss: 1 to 5 % of the volume)
 ROD_LT = 5.0            # a proper rod: length >= this x thickness
 FOLD = 0.02             # fragments under this share of the part count with their largest member neighbour
 SAMPLES = 3000
@@ -98,18 +112,38 @@ THICK_ELONG = 0.45      # a mass segment this elongated (s2 / s1) is a thick mem
 LONG_ELONG = 0.3        # flattened: s3 / s2 < BAR_T (w / t >= 1.5) when long (s2 / s1 < LONG_ELONG: flanges
 BAR_T = 1 / 1.5         # 0.10-0.16, sections 0.46-0.60 with noise), < STUB_BAR_T when stubby (cantilever Case 9:
 STUB_BAR_T = 0.55       # 0.40, 0.40; the neck between two lobes of a mass: 0.37, 0.62); fitted on these five shapes
+PRISM = 0.99            # stacked prisms: this share of the run ends on planes normal to the axis, each plane
+PRISM_MIN = 0.02        # holding at least this share (exact CAD; a filtered TO's steps are ramps); positions
+PRISM_NOISE = 0.002     # with fewer crossings than this share are empty
 THROUGH = 0.8           # through cut: IoU of the TO with the domain cut by the TO's outline along an axis
 
 
 def grid(dom, to, res=RES, h=None):
+    h0 = h
     pd, pt = dom.reshape(-1, 3), to.reshape(-1, 3)
     lo, hi = np.minimum(pd.min(0), pt.min(0)), np.maximum(pd.max(0), pt.max(0))
     hm = (np.prod(hi - lo) / (2 * MAX_VOX)) ** (1 / 3)        # a given pitch: at most 2 x MAX_VOX voxels
-    h = max(h, hm) if h else max(np.linalg.norm(hi - lo) / res, (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
-    lo = lo - h
-    shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
+    if not h:                                # diagonal / res, finer for a thin box (THIN_CELLS across it)
+        h = max(min(np.linalg.norm(hi - lo) / res, (hi - lo).min() / THIN_CELLS), (np.prod(hi - lo) / MAX_VOX) ** (1 / 3))
+    else:
+        h = max(h, hm)
+    given = h0 is not None
+    a, b, c = to[:, 0], to[:, 1], to[:, 2]
+    vol = abs(float(np.einsum('ij,ij->i', a, np.cross(b, c)).sum())) / 6
+    area = float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()) / 2
+    if not given and 2 * vol / area < MEMBER_CELLS * h:   # typical member thickness 2 V / A (a plate's thickness,
+        h = max(2 * vol / area / MEMBER_CELLS,             # a rod's radius) under MEMBER_CELLS voxels: finer grid
+                (np.prod(hi - lo) / MEMBER_VOX) ** (1 / 3), h / 2)
+    lo0 = lo
+    for k in range(REFINE + 1):                 # thin walls: refine until the voxels hold the part's volume
+        lo = lo0 - h
+        shape = tuple(int(x) for x in np.ceil((hi - lo) / h) + 1)
+        V, _ = analyze.voxelize(to, lo, shape, h)
+        if given or k == REFINE or V.sum() * h ** 3 >= VOL_MATCH * vol or \
+                np.prod(np.array(shape) * REFINE_F) > REFINE_VOX:
+            break
+        h = h / REFINE_F
     D, _ = analyze.voxelize(dom, lo, shape, h)
-    V, _ = analyze.voxelize(to, lo, shape, h)
     V, clean = analyze.cleanup(V, D)
     return D, V, lo, h, clean
 
@@ -267,12 +301,16 @@ def decide_global(G):
         best = max(key(g) for g in gs)
         return [g for g in f if key(g) >= best - PREF_EPS] or gs
     fr = sorted((g['axisym'] for g in G if g['axis'] in 'xyz'), reverse=True)
-    a5 = [g for g in G if g['axisym'] >= AXISYM and g['axisym'] - (fr[1] if g['axisym'] >= fr[0] else fr[0])
-          >= AXI_CONTRAST]
+    def contrast(g):
+        return g['axisym'] - (fr[1] if g['axisym'] >= fr[0] else fr[0])
+    a5 = [g for g in G if g['axisym'] >= AXISYM and (contrast(g) >= AXI_CONTRAST or
+                                                     (g['axisym'] >= AXI_HIGH and contrast(g) >= AXI_CONTRAST_HIGH))]
+    ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
     if a5:
         a5 = max(pref(a5, lambda g: g['axisym']), key=lambda g: g['axisym'])
-        return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
-    ex = [g for g in G if g['core_full'] >= EXTRUDE[0] and g['one'] >= EXTRUDE[1] and g['full80'] >= EXTRUDE[2]]
+        if not any(g is a5 for g in ex):     # a part that is also an extrusion along the axis (a gear, a round
+            return 5, 'axisymmetric about %s (IoU %.3f >= %.2f)' % (a5['axis'], a5['axisym'], AXISYM), a5
+        ex = [a5]                            # plate, a plain disk) is an extrude, with its circular pattern
     if ex:
         g = max(pref(ex, lambda g: g['core_full']), key=lambda g: g['core_full'])
         return 1, 'extrude along %s (core full %.3f, one %.3f)' % (g['axis'], g['core_full'], g['one']), g
@@ -291,6 +329,10 @@ def decide_global(G):
     if th:
         g = max(pref(th, lambda g: g['through']), key=lambda g: g['through'])
         return 1, 'domain minus a through cut along %s (IoU %.3f >= %.2f)' % (g['axis'], g['through'], THROUGH), g
+    pr = [g for g in G if g.get('prism', 0) >= PRISM]
+    if pr:                                   # stacked prisms (runs may float or overhang): stepped, 2.5D
+        g = max(pref(pr, lambda g: g['prism']), key=lambda g: g['prism'])
+        return 2, 'stacked prisms along %s (%.3f of the face crossings on few planes)' % (g['axis'], g['prism']), g
     return None, None, None
 
 
@@ -406,7 +448,35 @@ def segments3d(V, D, lo, h, diag, seed=0):
         s['sagitta'] = round(sag, 4)
         s['curvature'] = round(sag / max(float(np.ptp(t)), h), 4)        # sagitta / length (thickness-free)
         s['kind'] = 'curved rod' if s['curvature'] >= CURVE else 'rod'
+        if s['kind'] == 'curved rod' and kinked(P, h):
+            s['kind'] = 'rod'                                            # two straight rods merged at a node
+            s['kinked'] = True
     return segs
+
+
+def bend(P, h):
+    """Sagitta / length of a quadratic fit of the points P along their principal direction."""
+    c = P.mean(0)
+    a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
+    t = (P - c) @ a
+    d = (P - c) - np.outer(t, a)
+    T = np.stack([np.ones_like(t), t, t * t], 1)
+    b2 = np.linalg.lstsq(T, d, rcond=None)[0][2]
+    return float(np.linalg.norm(b2) * (np.ptp(t) / 2) ** 2) / max(float(np.ptp(t)), h)
+
+
+def kinked(P, h):
+    """A bent medial path that is two straight pieces: some split along the chord leaves both pieces with
+    bend < KINK x CURVE (an arc's halves keep about half its bend; rods merged across a node keep none)."""
+    c = P.mean(0)
+    a = np.linalg.eigh(np.cov((P - c).T))[1][:, -1]
+    t = (P - c) @ a
+    for q in np.linspace(0.2, 0.8, 13):
+        cut = np.quantile(t, q)
+        A, B = P[t <= cut], P[t > cut]
+        if len(A) >= 8 and len(B) >= 8 and max(bend(A, h), bend(B, h)) < KINK * CURVE:
+            return True
+    return False
 
 
 def decide_3d(segs):
@@ -421,6 +491,10 @@ def decide_3d(segs):
             continue
         nb = [by[i] for i in s['neighbours'] if i in by and by[i]['kind'] in member]
         joint = k in ('node', 'junction') or (k == 'mass' and nb and s['share'] <= sum(n['share'] for n in nb))
+        rods = [n for n in nb if n['kind'] in ('rod', 'curved rod')]
+        if k in ('plate', 'shell', 'mass') and rods and s['share'] <= sum(n['share'] for n in rods) and \
+                any(by[i]['kind'] in ('node', 'junction') for i in s['neighbours'] if i in by):
+            joint = True                         # a flat or bulky piece between a node and its rods: the joint
         if joint and nb:
             continue                             # joints: in no share
         if s['share'] < FOLD and nb:
@@ -490,6 +564,28 @@ def axis_frame(d):
     return np.stack([x, np.cross(d, x), d], 1)
 
 
+def prism_levels(V, D, ax):
+    """Share of the TO's boundary crossings along ax (the ends of every run in every column) that lie on sharp
+    planes normal to ax: groups of consecutive occupied positions at most 3 voxels wide, each holding at least
+    PRISM_MIN of the crossings. 1 for stacked prisms along ax (every face parallel or normal to ax, any number of
+    runs per column); a sloped or curved face spreads its crossings over a wide band instead."""
+    W = np.moveaxis(V, ax, -1).reshape(-1, V.shape[ax]).astype(np.int8)
+    W = W[W.any(1)]
+    if len(W) == 0:
+        return 0.0
+    d = np.diff(W, axis=1, prepend=0, append=0)
+    pos = np.nonzero(d)[1]
+    lv = np.bincount(pos).astype(float)
+    occ = lv >= PRISM_NOISE * len(pos)
+    lab, n = ndi.label(occ)
+    held = 0.0
+    for k in range(1, n + 1):
+        m = lab == k
+        if m.sum() <= 3 and lv[m].sum() >= PRISM_MIN * len(pos):
+            held += lv[m].sum()
+    return held / len(pos)
+
+
 def core_full(V, D, ax):
     """Share of the TO's columns along ax, inside its outline eroded by EDGE voxels (the filter rounds the edges),
     that the TO fills to >= CORE_FILL of the domain's column. An extrusion (or the domain minus a through cut):
@@ -515,6 +611,7 @@ def global_tests(V, D, h, axes=(0, 1, 2)):
         g['slab'] = round(slab(V, D, ax, h), 3)
         g['area'] = round(area(V, ax, h), 6)
         g['through'] = round(through(V, D, ax), 3)
+        g['prism'] = round(prism_levels(V, D, ax), 3)
         out.append(g)
     return out
 

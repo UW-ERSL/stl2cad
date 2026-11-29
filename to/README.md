@@ -218,6 +218,31 @@ cut IoU 0.74) reads as hybrid.
     python testbed/exact_models.py && python testbed/run_classify.py
     python classify.py --all ../casestudies
 
+### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
+
+`gen_random.py` draws 1000 exact models from seeded generators, 80 per basic type and 100 hybrids, plus boundary
+cases (30 gears and 30 near-round thin plates, which are extrudes; 40 revolved cups). `gen_hybrid.py` draws 500
+hybrids from 10 templates combining plates, struts, curved rods and ellipsoidal shells, with clear members only
+(rods >= 8 diameters and >= 15 deg off every axis, each plate or shell kind >= 12 % of the volume, each rod kind
+>= 4 %); its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
+that passes the extrude test). `run_random.py DIR` classifies each model once in a seeded random rotation,
+resumes after an interruption, and `--report` writes `random_report.txt`; parts with several bodies are left out.
+
+Results (classify.py at this commit, RES 200, one random rotation each):
+
+| set | pass |
+|---|---|
+| gen_random.py, 1000 models | 945/999 (95 %) |
+| gen_hybrid.py, 500 hybrids | 484/500 (97 %) |
+| Fusion 360 Gallery r1.0.1, 300 designs, labels from their extrude history (one extrude: 1; parallel extrudes: 1, 2 or 5) | 283/285 (15 with several bodies left out) |
+| exact regression, 21 models x 8 variants | 160/168 |
+
+`06_plates` in the exact regression now reads as stepped (stacked prisms): every face of it, the brace included,
+is parallel or normal to z, so two extrusions along z are fewer features than four plates. The generated plate
+sets tilt their brace out of all three axes. Known gaps: planar trusses on plates (the truss is absorbed into
+the plates; needs a structure layer), struts and arches of 5 to 10 % of the volume beside a plate, and curved
+legs under a dome that disappear from the member list although the part is still hybrid.
+
 ### Noise (`testbed/tonoise.py`, `run_noise.py`, `noise_sweep.py`)
 
 `tonoise.to_like` turns an exact model into a TO-like STL: element densities on a grid that fills the domain's
