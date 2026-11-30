@@ -13,6 +13,7 @@ import numpy as np
 from .core import Result
 
 AX = "xyz"
+SNAP_MOVED = 0.2          # snapped fit farther than this x tol from the mesh: the unsnapped fit is tried
 
 
 # ----------------------------------------------------------------------------- detection
@@ -1412,6 +1413,15 @@ def _try_axis(mesh, tol, log, axis):
             if r2 is not None:
                 log("  2.5D: passes without snapping; snapping skipped")
             return r2
+        # snapping to clean values moves a surface by up to tol: when the fit without it is much
+        # closer to the mesh, the part was not drawn to clean values, and the closer fit is kept
+        d = r.extras["distances"][0]
+        if d > SNAP_MOVED * tol:
+            r2 = _reconstruct_body_(mesh, tol, lambda *a: None, snap=False, axis=axis)
+            if r2 is not None and r2.extras["distances"][0] < 0.5 * d:
+                log(f"  2.5D: without snapping the mesh is within {r2.extras['distances'][0]:.4f} mm of the "
+                    f"model (snapped: {d:.4f} mm); snapping skipped")
+                return r2
         return r
     except Exception as e:                       # any construction failure: use the arrangement
         log(f"  2.5D: construction failed ({type(e).__name__}: {str(e)[:80]}); using the surface arrangement")
@@ -1669,7 +1679,7 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
         return None
     res = Result(shape=solid, mode="exact")
     res.extras = dict(prims=[], analytic_fraction=1.0, summary=f"2.5D: {len(feats)} features",
-                      volume_error=vol_err, brep=None, valid=True, passed=True,
+                      volume_error=vol_err, brep=None, valid=True, passed=True, distances=(dmax, dback),
                       prism25=dict(axis=k, features=feats, cylinders=_order_cyls(cyls),
                                    revolved=[{q: v for q, v in f.items() if q != "solid"} for f in revs],
                                    crosscuts=xcuts, blends=blist))

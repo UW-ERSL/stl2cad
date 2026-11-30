@@ -417,7 +417,14 @@ class Segmenter:
             reg = faces[lab == c]
             X = self.m.vertices[np.unique(self.m.faces[reg])]
             done = False
-            if "torus" in self.kinds and len(reg) >= 8:
+            if "plane" in self.kinds:          # a narrow flat face below the RANSAC area threshold
+                q = fit("plane", X)
+                if q is not None and np.isfinite(q.rms) and np.abs(q.distance(X)).max() < self.tol \
+                        and np.all(np.abs(self.fn[reg] @ np.asarray(q.p["n"])) > np.cos(np.radians(1.0))):
+                    q.faces, q.pts, q.area = reg, X, float(self.fa[reg].sum())
+                    out.append(q)
+                    done = True
+            if not done and "torus" in self.kinds and len(reg) >= 8:
                 init = torus_init(self.fc[reg], self.fn[reg])
                 if init is not None:
                     q = fit("torus", X, init=init)
