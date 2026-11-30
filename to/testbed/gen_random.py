@@ -1,19 +1,26 @@
 """Randomized exact test models with known types: N instances per generator, written as case folders
-(NAME_envelope.stl, NAME_design.stl, truth.json) like exact_models.py. Units mm.
+OUT/NN_TYPE/NAME_SEED/ holding NAME_SEED_envelope.stl, NAME_SEED_design.stl, NAME_SEED.step (the design as an exact
+B-rep), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope; cadtrace.py) and truth.json (type,
+parameters, and cad_check: 'exact' when the script reproduces both solids). Units mm.
 
 Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
 (generator, seed). The type is known by construction. Boundary generators sit near a decision between two
 tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric); they are drawn
 within the extrude and axisymmetric sets (mixed). 840 models: 80 per basic type, 20 masses, 100 hybrids.
 
-Usage (from to/testbed/):  python gen_random.py OUT [--jobs 2] [--only NAME ...]
+Usage (from to/testbed/):  python gen_random.py [OUT] [--jobs N] [--only NAME ...]   (OUT: ../../data/generated/basic)
 """
 import argparse, json, math, os, sys, traceback
 import numpy as np
 import cadquery as cq
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cadtrace
+import exact_models
 from exact_models import TYPES, sphere, box, rod
+
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'basic')
 
 
 def wp(s):
@@ -383,26 +390,24 @@ def g_shell(rng):
 
 
 def g_mass(rng):
-    """Lumpy block (signed distance of a rounded box plus smooth noise) or 3 to 5 overlapping lobes. A lumpy
-    block close enough to a box to pass the extrude test may be read as an extrude (accept)."""
-    import trimesh
-    from skimage import measure
-    from scipy import ndimage as ndi
+    """Lumpy block (a smooth loft through 4 to 6 closed spline sections of varying size, shape and offset) or 3 to 5
+    overlapping lobes. A lumpy block close enough to a prism to pass the extrude test may be read as an extrude
+    (accept). Both are CAD solids (no mesh), so each has a STEP file and a CadQuery script."""
     if rng.random() < 0.5:
-        n = 90
-        ext = rng.uniform(0.6, 1.0, 3)
-        x = [np.linspace(-1.25 * e, 1.25 * e, n) for e in ext]
-        X, Y, Z = np.meshgrid(*x, indexing='ij')
-        rr = 0.25 * ext.min()
-        q = np.stack([np.abs(X) - ext[0] + rr, np.abs(Y) - ext[1] + rr, np.abs(Z) - ext[2] + rr])
-        sdf = np.linalg.norm(np.maximum(q, 0), axis=0) + np.minimum(q.max(0), 0) - rr
-        N = ndi.gaussian_filter(rng.standard_normal(sdf.shape), 10); N /= np.abs(N).max()
-        sdf = sdf + rng.uniform(0.12, 0.25) * N
-        sp = [xi[1] - xi[0] for xi in x]
-        v, f, _, _ = measure.marching_cubes(sdf, 0, spacing=sp)
-        m = trimesh.Trimesh(v * 50, f)
-        trimesh.smoothing.filter_taubin(m, iterations=10)
-        return None, m, dict(regions=['lumpy block'], mesh=True, accept=[1])   # an extrude is also right
+        ns, H = int(rng.integers(4, 7)), rng.uniform(40, 80)
+        a0, b0 = rng.uniform(20, 40, 2)
+        secs = []
+        for z in np.linspace(0, H, ns):
+            a, b = a0 * rng.uniform(0.8, 1.2), b0 * rng.uniform(0.8, 1.2)
+            cx, cy = rng.uniform(-0.1, 0.1) * a0, rng.uniform(-0.1, 0.1) * b0
+            th = np.linspace(0, 2 * np.pi, 9)[:-1]
+            rr = 1 + 0.15 * rng.uniform(-1, 1, 8)
+            pts = [cq.Vector(cx + a * r * math.cos(t), cy + b * r * math.sin(t), z) for t, r in zip(th, rr)]
+            secs.append(cq.Wire.assembleEdges([cq.Edge.makeSpline(pts, periodic=True)]))
+        s = cq.Solid.makeLoft(secs, False)
+        bb = s.BoundingBox()
+        return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, \
+            dict(regions=['lumpy block, %d sections' % ns], accept=[1])          # an extrude is also right
     k = int(rng.integers(3, 6))
     C = rng.uniform(0, 1, (k, 3)) * [40, 30, 20]
     R = rng.uniform(12, 22, k)
@@ -516,48 +521,48 @@ GENS = [('extrude', 1, g_extrude_mix, 80), ('stepped', 2, g_stepped, 80),
 
 
 def make(job):
+    """One model: OUT/NN_TYPE/NAME_SEED/ with NAME_SEED_envelope.stl, NAME_SEED_design.stl, NAME_SEED.step (the
+    design), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope, checked against them) and
+    truth.json."""
     name, t, g, seed, out = job
-    d = os.path.join(out, '%02d_%s_%03d' % (t, name, seed))
+    base = '%s_%03d' % (name, seed)
+    d = os.path.join(out, '%02d_%s' % (t, name), base)
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
     try:
         for attempt in range(4):                               # a draw OCC cannot fuse is redrawn
             rng = np.random.default_rng([sum(map(ord, name)), seed, attempt])
             try:
-                dom, part, info = g(rng)
-                if info.get('mesh') or (wp(part).isValid() and len(wp(part).Solids()) == 1):
+                with cadtrace.Tracing(sys.modules[__name__], exact_models) as tr:
+                    dom_t, part_t, info = g(rng)
+                part = wp(cadtrace.unwrap(part_t))
+                if part.isValid() and len(part.Solids()) == 1:
                     break
             except Exception:
                 if attempt == 3:
                     raise
         info['attempt'] = attempt
         os.makedirs(d, exist_ok=True)
-        base = os.path.basename(d)
-        if info.get('mesh'):
-            import trimesh
-            part.export(os.path.join(d, base + '_design.stl'))
-            b = part.bounds
-            trimesh.creation.box(bounds=[b[0] - 0.5, b[1] + 0.5]).export(os.path.join(d, base + '_envelope.stl'))
-            vol, dvol, ns = part.volume, float(np.prod(b[1] - b[0] + 1)), 1
-        else:
-            dom, part = wp(dom), wp(part)
-            ns = len(part.Solids())
-            assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
-            for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
-                cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
-                                    angularTolerance=0.1)
-            vol, dvol = part.Volume(), dom.Volume()
-        info.update(type=t, type_name=TYPES[t], generator=name, seed=seed, volume=vol, domain_volume=dvol, solids=ns)
-        info.pop('mesh', None)
+        dom, part = wp(cadtrace.unwrap(dom_t)), wp(cadtrace.unwrap(part_t))
+        ns = len(part.Solids())
+        assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
+        for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
+            cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
+                                angularTolerance=0.1)
+        info.update(cadtrace.save(d, base, tr, part_t, dom_t, 'gen_random.%s, seed %d, attempt %d' %
+                                  (g.__name__, seed, attempt)))
+        info.update(type=t, type_name=TYPES[t], generator=name, seed=seed, volume=part.Volume(),
+                    domain_volume=dom.Volume(), solids=ns)
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        return d, 'ok'
+        return d, 'ok' if info['cad_check'] == 'exact' else 'ok, CAD script differs: ' + info['cad_check']
     except Exception as e:
         return d, 'FAIL ' + repr(e)[:160]
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('out'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--only', nargs='*')
+    ap.add_argument('out', nargs='?', default=OUT)
+    ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1)); ap.add_argument('--only', nargs='*')
     a = ap.parse_args()
     jobs = [(n, t, g, s, a.out) for n, t, g, k in GENS if not a.only or n in a.only for s in range(k)]
     from multiprocessing import Pool

@@ -39,6 +39,7 @@ stl2cad-cli rotor.stl --units m --mode smooth --cyclic 6 --algebraic-only -o out
 stl2cad-cli bracket.stl --mode exact --mirror y --grid 0.5 -o out/
 ```
 
+`--name NAME` sets the output name (default: the STL file's stem).
 Each run writes `<name>_<mode>.step`, a tessellated `.stl` of the result, and
 `_report.txt` with the deviation statistics, the options used, and the
 symmetry analysis. In exact mode it also writes `<name>_exact.py`, a CadQuery
@@ -220,6 +221,16 @@ union (`manifold3d`).
    in algebraic-only mode. Junctions become spheres.
 7. Pattern the domain by the group, trim to the design domain, and cut the
    holes.
+
+## Repository layout
+
+    stl2cad/          the STL-to-CAD package
+    to/               TO classifier and to2cad tools; to/testbed: generators, test harnesses, reports
+    data/real/        47 real parts: <name>/<name>_design.stl, _envelope.stl, part.json (units), results/
+    data/casestudies/ TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, <study>.prj
+    data/generated/   generated test sets (not in git; see to/README.md)
+    regression/       run_all.sh, sw_run_all.py over data/real (parts with units in part.json)
+    tools/exact_cad/  SolidWorks probes and helpers that belong to no single part
 
 ## Test results
 

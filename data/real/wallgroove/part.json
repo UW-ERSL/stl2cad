@@ -1,0 +1,6 @@
+{
+ "name": "wallgroove",
+ "units": null,
+ "source": "exact/wallgroove.stl",
+ "envelope": "bounding box of the design, grown by 1 % of its diagonal"
+}

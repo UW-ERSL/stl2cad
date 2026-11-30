@@ -2,11 +2,11 @@
 
 Usage (Windows, from the repository root, in the stl2cad environment with pywin32):
     python regression/sw_run_all.py                     # run sw_scripts/*_solidworks.py
-    python regression/sw_run_all.py --generate          # first regenerate the scripts from exact-models/
+    python regression/sw_run_all.py --generate          # first regenerate the scripts from data/real/
     python regression/sw_run_all.py --only rack lid     # some parts only
     python regression/sw_run_all.py --save parts        # also save each part as parts/<name>.SLDPRT
 
---generate runs stl2cad on every part listed in regression/run_all.sh (with the units given there)
+--generate runs stl2cad on every part in data/real/ whose part.json gives its units
 and copies each <part>_solidworks.py it writes into the scripts folder. Each script runs in its own
 Python process with a time limit; after it, all SolidWorks documents are closed (unless
 --keep-open). The log of every run goes to <logs>/<name>.log; the summary is printed and written to
@@ -26,23 +26,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ----------------------------------------------------------------------------- parts list
 def parts_list():
-    """(file, units) of the regression parts, read from run_all.sh."""
-    text = open(os.path.join(ROOT, "regression", "run_all.sh")).read()
-    block = re.search(r"<<'EOF'\n(.*?)\nEOF", text, re.S).group(1)
-    return [tuple(line.split()) for line in block.splitlines() if line.strip()]
+    """(name, units) of the regression parts: every data/real/<name>/part.json with units."""
+    import json
+    out = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "data", "real", "*", "part.json"))):
+        p = json.load(open(f))
+        if p.get("units"):
+            out.append((p["name"], p["units"]))
+    return out
 
 
 def generate(scripts, work, only, timeout):
     """Regenerate the SolidWorks scripts with the current stl2cad."""
     os.makedirs(scripts, exist_ok=True)
-    for f, units in parts_list():
-        stem = os.path.splitext(f)[0]
+    for stem, units in parts_list():
         if only and stem.lower() not in only:
             continue
         out = os.path.join(work, stem)
         t0 = time.time()
         try:
-            r = subprocess.run([sys.executable, "-m", "stl2cad.cli", os.path.join("exact-models", f),
+            r = subprocess.run([sys.executable, "-m", "stl2cad.cli",
+                                os.path.join("data", "real", stem, stem + "_design.stl"), "--name", stem,
                                 "--units", units, "-o", out], cwd=ROOT, capture_output=True, text=True,
                                timeout=timeout)
             rc = r.returncode
@@ -109,7 +113,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scripts", default=os.path.join(ROOT, "sw_scripts"), help="folder of *_solidworks.py")
     ap.add_argument("--logs", default=os.path.join(ROOT, "sw_runs"), help="folder for logs and the summary")
-    ap.add_argument("--generate", action="store_true", help="regenerate the scripts from exact-models/ first")
+    ap.add_argument("--generate", action="store_true", help="regenerate the scripts from data/real/ first")
     ap.add_argument("--only", nargs="*", default=[], help="part names (case-insensitive)")
     ap.add_argument("--save", default="", help="folder to save each part as .SLDPRT")
     ap.add_argument("--timeout", type=int, default=900, help="seconds per part")

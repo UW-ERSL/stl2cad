@@ -16,7 +16,7 @@ The TO is scaled to the model's units: the factor among 1, 1000 (m to mm), 25.4 
 whose diagonal is nearest to the model's. Both are compared in the coordinates they were written in.
 
 Usage (from to/):  python validate.py MODEL.step TO.stl [--standin NAME_standin.log]
-                   python validate.py --all ../casestudies      (every results/*.step; writes validation.json)
+                   python validate.py --all ../data/casestudies      (every results/*.step; writes validation.json)
 """
 import argparse, glob, json, os, re, sys
 import numpy as np

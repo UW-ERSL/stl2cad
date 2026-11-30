@@ -7,7 +7,7 @@ voxel resolution 150 and 300 (classify.RES is 200). A case passes when every var
 exact input decided by a feature-count route, a type whose route has no more features than a valid route of the
 truth's type (marked r).
 
-Usage (from to/testbed/):  python run_classify.py [DIR ...]      (default ../../testbed/exact)
+Usage (from to/testbed/):  python run_classify.py [DIR ...]      (default ../../data/generated/regression)
 Writes classify_report.txt in the first DIR.
 """
 import glob, json, math, os, sys, time
@@ -73,7 +73,7 @@ def run(case, truth):
 
 
 def main():
-    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'testbed', 'exact')]
+    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')]
     out = []
     for d in dirs:
         for f in sorted(glob.glob(os.path.join(d, '**', 'truth.json'), recursive=True)):

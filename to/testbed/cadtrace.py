@@ -1,0 +1,263 @@
+"""Record the CadQuery calls a generator makes and write them as a standalone CadQuery script.
+
+    with cadtrace.Tracing(gen_random, exact_models) as tr:
+        dom, part, info = g(rng)
+    script = tr.script({'part': part, 'envelope': dom}, header)
+
+Inside the block, the modules' `cq` is a proxy: every CadQuery constructor, static method and method call whose result
+is a CadQuery object (a shape, a workplane, a vector, a location, a plane, a matrix) is recorded as one line
+`vN = <call>`, with its arguments written as literals (numbers in full precision) or as earlier variables, and the
+proxy returns the real result wrapped. Results that are not CadQuery objects (volumes, bounding boxes, booleans) pass
+through unrecorded, and so do the decisions the generator takes from them. The script keeps only the lines the
+outputs depend on (rejected draws and overlap checks drop out), so it rebuilds the outputs by the same calls with the
+same numbers. check() runs a script and compares its solids with the originals.
+"""
+import math
+import numbers
+
+import cadquery
+import numpy as np
+
+CQ_TYPES = (cadquery.Shape, cadquery.Workplane, cadquery.Vector, cadquery.Location, cadquery.Plane, cadquery.Matrix,
+            cadquery.Sketch)
+
+
+class _Rec:
+    def __init__(self):
+        self.lines = {}                       # name -> (expression, dependencies)
+        self.order = []
+        self.n = 0
+
+    def add(self, expr, deps):
+        name = 'v%d' % self.n
+        self.n += 1
+        self.lines[name] = (expr, set(deps))
+        self.order.append(name)
+        return name
+
+
+class T:
+    """A recorded CadQuery object: the real object and the code (a variable) that rebuilds it."""
+    __slots__ = ('_o', '_c', '_d', '_r')
+
+    def __init__(self, o, code, deps, rec):
+        object.__setattr__(self, '_o', o)
+        object.__setattr__(self, '_c', code)
+        object.__setattr__(self, '_d', set(deps))
+        object.__setattr__(self, '_r', rec)
+
+    def __getattr__(self, a):
+        v = getattr(self._o, a)
+        if callable(v):
+            return _Call(self._r, '%s.%s' % (self._c, a), v, self._d)
+        return _wrap(self._r, v, '%s.%s' % (self._c, a), self._d)
+
+    def __getitem__(self, i):
+        return _wrap(self._r, self._o[i], '%s[%s]' % (self._c, _enc(i)[0]), self._d)
+
+    def __iter__(self):
+        return iter([self[i] for i in range(len(self._o))])
+
+    def __len__(self):
+        return len(self._o)
+
+    def __repr__(self):
+        return 'T(%s: %r)' % (self._c, self._o)
+
+
+def _binop(op, sym, rev=False):
+    def f(self, other):
+        a, b = (other, self) if rev else (self, other)
+        (ca, da), (cb, db) = _enc(a), _enc(b)
+        return _wrap(self._r, op(_un(a), _un(b)), '(%s %s %s)' % (ca, sym, cb), da | db)
+    return f
+
+
+for _n, _op, _s in (('add', lambda a, b: a + b, '+'), ('sub', lambda a, b: a - b, '-'),
+                    ('mul', lambda a, b: a * b, '*'), ('truediv', lambda a, b: a / b, '/')):
+    setattr(T, '__%s__' % _n, _binop(_op, _s))
+    setattr(T, '__r%s__' % _n, _binop(_op, _s, rev=True))
+T.__neg__ = lambda self: _wrap(self._r, -self._o, '(-%s)' % self._c, self._d)
+
+
+def _un(x):
+    if isinstance(x, T):
+        return x._o
+    if isinstance(x, (list, tuple)):
+        return type(x)(_un(y) for y in x)
+    if isinstance(x, dict):
+        return {k: _un(v) for k, v in x.items()}
+    return x
+
+
+def _enc(x):
+    """(code, dependencies) of an argument."""
+    if isinstance(x, T):
+        return x._c, set(x._d)
+    if isinstance(x, _Class):
+        return x._p, set()
+    if x is None or isinstance(x, (bool, str)):
+        return repr(x), set()
+    if isinstance(x, numbers.Integral):
+        return repr(int(x)), set()
+    if isinstance(x, numbers.Real):
+        v = float(x)
+        return (repr(v) if math.isfinite(v) else 'float(%r)' % repr(v)), set()
+    if isinstance(x, np.ndarray):
+        return _enc(x.tolist())
+    if isinstance(x, (list, tuple)):
+        parts = [_enc(y) for y in x]
+        body = ', '.join(p[0] for p in parts)
+        code = '[%s]' % body if isinstance(x, list) else '(%s%s)' % (body, ',' if len(parts) == 1 else '')
+        return code, set().union(*[p[1] for p in parts]) if parts else set()
+    if isinstance(x, dict):
+        parts = [(_enc(k), _enc(v)) for k, v in x.items()]
+        return '{%s}' % ', '.join('%s: %s' % (k[0], v[0]) for k, v in parts), \
+            set().union(*[k[1] | v[1] for k, v in parts]) if parts else set()
+    if isinstance(x, cadquery.Vector):                       # made outside the recording
+        return 'cq.Vector(%r, %r, %r)' % (x.x, x.y, x.z), set()
+    raise TypeError('cadtrace: cannot write %r (%s) into the script' % (x, type(x).__name__))
+
+
+def _wrap(rec, res, expr, deps):
+    if isinstance(res, CQ_TYPES):
+        name = rec.add(expr, deps)
+        return T(res, name, [name], rec)
+    if isinstance(res, (list, tuple)) and res and all(isinstance(r, CQ_TYPES) for r in res):
+        name = rec.add(expr, deps)
+        return type(res)(T(r, '%s[%d]' % (name, i), [name], rec) for i, r in enumerate(res))
+    return res
+
+
+class _Call:
+    def __init__(self, rec, path, fn, deps):
+        self.rec, self.path, self.fn, self.deps = rec, path, fn, deps
+
+    def __call__(self, *args, **kw):
+        res = self.fn(*_un(args), **_un(kw))
+        pa = [_enc(a) for a in args]
+        pk = [(k, _enc(v)) for k, v in kw.items()]
+        code = '%s(%s)' % (self.path, ', '.join([p[0] for p in pa] + ['%s=%s' % (k, v[0]) for k, v in pk]))
+        deps = set(self.deps).union(*[p[1] for p in pa], *[v[1] for _, v in pk])
+        return _wrap(self.rec, res, code, deps)
+
+
+class _Class:
+    """cq.<name> (a class or a submodule): constructors and static methods are recorded."""
+
+    def __init__(self, rec, path, real):
+        self._r, self._p, self._real = rec, path, real
+
+    def __getattr__(self, a):
+        v = getattr(self._real, a)
+        if isinstance(v, type) or type(v).__name__ == 'module':
+            return _Class(self._r, '%s.%s' % (self._p, a), v)
+        if callable(v):
+            return _Call(self._r, '%s.%s' % (self._p, a), v, set())
+        return v
+
+    def __call__(self, *args, **kw):
+        return _Call(self._r, self._p, self._real, set())(*args, **kw)
+
+    def __instancecheck__(self, inst):
+        return isinstance(_un(inst), self._real)
+
+
+class _CQ:
+    def __init__(self, rec):
+        self._r = rec
+
+    def __getattr__(self, a):
+        return _Class(self._r, 'cq.%s' % a, getattr(cadquery, a))
+
+
+class Tracing:
+    """Replace `cq` in the given modules with the recording proxy for the duration of the block."""
+
+    def __init__(self, *modules):
+        self.modules, self.rec = modules, _Rec()
+
+    def __enter__(self):
+        self.saved = [m.cq for m in self.modules]
+        proxy = _CQ(self.rec)
+        for m in self.modules:
+            m.cq = proxy
+        return self
+
+    def __exit__(self, *exc):
+        for m, c in zip(self.modules, self.saved):
+            m.cq = c
+        return False
+
+    def script(self, outputs, header=''):
+        """Standalone script defining each output name ({name: T}); a workplane output is reduced to its solid."""
+        need, stack = set(), [d for t in outputs.values() for d in _enc(t)[1]]
+        while stack:
+            v = stack.pop()
+            if v in need:
+                continue
+            need.add(v)
+            stack.extend(self.rec.lines[v][1])
+        body = ['%s = %s' % (v, self.rec.lines[v][0]) for v in self.rec.order if v in need]
+        tail = []
+        for name, t in outputs.items():
+            code = _enc(t)[0]
+            tail.append('%s = %s' % (name, code + '.val()' if isinstance(_un(t), cadquery.Workplane) else code))
+        return '\n'.join(([header] if header else []) + ['import cadquery as cq', ''] + body + [''] + tail) + '\n'
+
+
+def unwrap(x):
+    return _un(x)
+
+
+def _bbox(shape):
+    """Exact bounding box (BRepBndLib.AddOptimal, not from a triangulation): a shape that has been meshed for an
+    STL export and its unmeshed copy have the same box."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    b = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape.wrapped, b, False, False)
+    return b.Get()
+
+
+def check(script, originals, tol=1e-6):
+    """Run the script; for each output name ({name: solid}) compare volume, area, bounding box and centre of mass
+    with the original. Returns a list of mismatches (empty: the script rebuilds the originals)."""
+    ns = {}
+    exec(compile(script, '<script>', 'exec'), ns)
+    bad = []
+    for name, o in originals.items():
+        o = o.val() if isinstance(o, cadquery.Workplane) else o
+        s = ns[name]
+        s = s.val() if isinstance(s, cadquery.Workplane) else s
+        L = max(o.BoundingBox().DiagonalLength, 1e-9)
+        if abs(s.Volume() - o.Volume()) > tol * max(abs(o.Volume()), L ** 3 * 1e-6):
+            bad.append('%s volume %.9g != %.9g' % (name, s.Volume(), o.Volume()))
+        if abs(s.Area() - o.Area()) > tol * max(o.Area(), L ** 2 * 1e-6):
+            bad.append('%s area %.9g != %.9g' % (name, s.Area(), o.Area()))
+        if max(abs(a - b) for a, b in zip(_bbox(o), _bbox(s))) > 1e-6 * L:
+            bad.append('%s bounding box differs' % name)
+        co, cs = o.Center(), s.Center()
+        if (co - cs).Length > 1e-6 * L:
+            bad.append('%s centre differs' % name)
+    return bad
+
+
+def save(d, base, tr, part, envelope, source):
+    """Write d/base.step (the design) and d/base_cad.py (a script that rebuilds the design as `part` and the
+    envelope as `envelope`), run the script and compare its solids with the originals. Returns the truth.json
+    entries: the file names and 'cad_check': 'exact' or the mismatches."""
+    import os
+    header = ('"""%s: the design (part) and its envelope, rebuilt by the CadQuery calls of %s.\n\n'
+              'Run as a script to write %s.step, or give the output path."""' % (base, source, base))
+    s = tr.script({'part': part, 'envelope': envelope}, header)
+    s += ("\nif __name__ == '__main__':\n    import sys\n"
+          "    cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else %r)\n"
+          % (base + '.step'))
+    open(os.path.join(d, base + '_cad.py'), 'w').write(s)
+    p, e = unwrap(part), unwrap(envelope)
+    p = p.val() if isinstance(p, cadquery.Workplane) else p
+    e = e.val() if isinstance(e, cadquery.Workplane) else e
+    cadquery.exporters.export(cadquery.Workplane().add(p), os.path.join(d, base + '.step'))
+    bad = check(s, {'part': p, 'envelope': e})
+    return dict(step=base + '.step', cad_script=base + '_cad.py', cad_check='exact' if not bad else '; '.join(bad))

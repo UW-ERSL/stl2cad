@@ -32,7 +32,7 @@ A case folder holds the envelope STL (the design domain, *_envelope.stl) and the
 
 Outputs in CASE/results/: analysis.json, analysis.txt, labels.npz (voxel segment labels, frame, grid).
 Usage (from to/):  python analyze.py CASE_DIR [CASE_DIR ...] [--res 300]
-                   python analyze.py --all ../casestudies
+                   python analyze.py --all ../data/casestudies
 """
 import argparse, glob, json, math, os, sys, time
 import numpy as np

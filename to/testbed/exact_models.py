@@ -6,10 +6,12 @@ Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
   NAME.step                  the exact part
   truth.json                 type number, name, regions, parameters
 
-Usage (from to/testbed/):  python exact_models.py [OUT]       (default ../../testbed/exact)
+Usage (from to/testbed/):  python exact_models.py [OUT]       (default ../../data/generated/regression)
 """
 import json, math, os, sys
 import cadquery as cq
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')
 
 TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
          7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}   # lattices: out of scope
@@ -316,11 +318,14 @@ MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', '..', 'testbed', 'exact')
+    import cadtrace
+    out = sys.argv[1] if len(sys.argv) > 1 else OUT
     for n, name, f in MODELS:
         d = os.path.join(out, '%02d_%s' % (n, name))
         os.makedirs(d, exist_ok=True)
-        dom, part, info = f()
+        with cadtrace.Tracing(sys.modules[__name__]) as tr:
+            dom_t, part_t, info = f()
+        dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
         dom = dom.val() if isinstance(dom, cq.Workplane) else dom
         part = part.val() if isinstance(part, cq.Workplane) else part
         assert part.isValid(), name
@@ -328,12 +333,12 @@ def main():
                             angularTolerance=0.1)
         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
                             angularTolerance=0.1)
-        cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '.step'))
+        info.update(cadtrace.save(d, name, tr, part_t, dom_t, 'exact_models (%02d %s)' % (n, name)))
         info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
                     solids=len(part.Solids()))
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        print('%2d %-13s volume %9.0f of %9.0f (%.2f), %d solid(s)' % (n, name, part.Volume(), dom.Volume(),
-                                                                     part.Volume() / dom.Volume(), len(part.Solids())))
+        print('%2d %-13s volume %9.0f of %9.0f (%.2f), %d solid(s), CAD script %s' % (
+            n, name, part.Volume(), dom.Volume(), part.Volume() / dom.Volume(), len(part.Solids()), info['cad_check']))
 
 
 if __name__ == '__main__':

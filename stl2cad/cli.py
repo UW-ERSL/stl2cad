@@ -10,6 +10,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Reconstruct a parametric CAD solid (STEP) from an STL mesh.")
     ap.add_argument("stl")
     ap.add_argument("-o", "--out-dir", default=".")
+    ap.add_argument("--name", default="", help="output name (default: the STL file's stem)")
     ap.add_argument("--units", default=o.units, choices=["mm", "cm", "m", "in"])
     ap.add_argument("--mode", default=o.mode, choices=["auto", "exact", "smooth"])
     ap.add_argument("--tol", type=float, default=0.0, help="fit tolerance in mm (0 = auto)")
@@ -46,7 +47,7 @@ def main(argv=None):
                 allow_extrusion=not a.no_extrusion, snap_directions_deg=a.snap_deg,
                 snap_angle_step_deg=a.angle_step, tangency=not a.no_tangency, fillets=not a.no_fillets, prism25=not a.no_prism, export_script=not a.no_script, export_solidworks=not a.no_solidworks, grid=a.grid,
                 pitch=a.pitch, blur=a.blur, prune=a.prune, min_copy_frac=a.min_copy_frac, holes=not a.no_holes,
-                keep_free_ends=not a.drop_free_ends, clip=a.clip, out_dir=a.out_dir, export_stl=not a.no_stl)
+                keep_free_ends=not a.drop_free_ends, clip=a.clip, out_dir=a.out_dir, name=a.name, export_stl=not a.no_stl)
     if (a.mirror or a.cyclic > 1) and a.symmetry == "auto":
         o.symmetry = "manual"
     run(a.stl, o)

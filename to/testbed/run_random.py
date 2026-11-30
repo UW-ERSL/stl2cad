@@ -1,7 +1,7 @@
-"""Classify the randomized test models (gen_random.py) once each, in a random rotation (seeded by the case name),
+"""Classify the randomized test models (gen_random.py) once each, in a random rotation (seeded by the case's flat-layout name, rot_key),
 and compare with truth.json. Results are appended to DIR/random_results.jsonl, so an interrupted run resumes.
 
-Usage (from to/testbed/):  python run_random.py DIR [--jobs 2]
+Usage (from to/testbed/):  python run_random.py DIR [--jobs N]     (DIR: ../../data/generated/basic or .../hybrid; nested or flat)
        python run_random.py DIR --report        (summary by generator, list of failures)
 """
 import argparse, glob, json, math, os, sys, zlib
@@ -13,13 +13,24 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import analyze, classify, routes
 
 
-def one(case):
+def rot_key(tr, case):
+    """Seed of a case's random rotation: the case name of the flat layout (NN_GENERATOR_SEED, 11_TEMPLATE_SEED), so a
+    case keeps its rotation in the nested layout (NN_TYPE/NAME_SEED, TEMPLATE/TEMPLATE_SEED)."""
+    if 'template' in tr:
+        return '11_%s_%03d' % (tr['template'], tr['seed'])
+    if 'seed' in tr and 'generator' in tr:
+        return '%02d_%s_%03d' % (tr['type'], tr['generator'], tr['seed'])
+    return os.path.basename(case)
+
+
+def one(job):
+    case, rel = job
     tr = json.load(open(os.path.join(case, 'truth.json')))
     fd, ft = analyze.find_pair(case)
-    R = Rotation.random(random_state=zlib.crc32(os.path.basename(case).encode())).as_matrix()
+    R = Rotation.random(random_state=zlib.crc32(rot_key(tr, case).encode())).as_matrix()
     try:
         r = classify.classify(analyze.load_stl(fd) @ R.T, analyze.load_stl(ft) @ R.T, classify.RES)
-        out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=r['type'],
+        out = dict(case=rel, generator=tr['generator'], truth=tr['type'], found=r['type'],
                    accept=tr.get('accept', []), components=r.get('topology', {}).get('components'),
                    seconds=r['seconds'], reason=r['reason'], shares=r.get('shares'), exact=r.get('exact'),
                    by_route=r['reason'].startswith('exact input'),
@@ -32,7 +43,7 @@ def one(case):
             c = abs((R.T @ np.array(r['direction'])) @ np.array(tr['direction']))
             out['direction_deg'] = math.degrees(math.acos(min(1.0, c)))
     except Exception as e:
-        out = dict(case=os.path.basename(case), generator=tr['generator'], truth=tr['type'], found=None,
+        out = dict(case=rel, generator=tr['generator'], truth=tr['type'], found=None,
                    seconds=None, reason='ERROR ' + repr(e)[:200])
     return out
 
@@ -101,8 +112,9 @@ def main():
         keep = [l for l in open(res) if json.loads(l)['generator'] not in a.redo]
         open(res, 'w').writelines(keep)
     done = {json.loads(l)['case'] for l in open(res)} if os.path.exists(res) else set()
-    cases = [c for c in sorted(glob.glob(os.path.join(a.dir, '*', 'truth.json')))]
-    cases = [os.path.dirname(c) for c in cases if os.path.basename(os.path.dirname(c)) not in done]
+    cases = [os.path.dirname(c) for c in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True))]
+    cases = [(c, os.path.relpath(c, a.dir).replace(os.sep, '/')) for c in cases]   # nested or flat layout
+    cases = [c for c in cases if c[1] not in done]
     rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
     print('%d to classify, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     from multiprocessing import Pool

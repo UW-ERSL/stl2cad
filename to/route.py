@@ -22,7 +22,7 @@ The voxel grid is analyze's (pitch = diagonal / 300), so every length above is r
 Writes CASE/results/route.json. Units for the commands: m when the domain diagonal is below 1, else in
 (a guess from the size; check it).
 
-Usage (from to/):  python route.py CASE [CASE ...]      python route.py --all ../casestudies
+Usage (from to/):  python route.py CASE [CASE ...]      python route.py --all ../data/casestudies
 """
 import argparse, glob, json, os, sys
 import numpy as np

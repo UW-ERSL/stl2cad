@@ -1,0 +1,6 @@
+{
+ "name": "bikepedal",
+ "units": null,
+ "source": "exact/bikepedal.STL",
+ "envelope": "bounding box of the design, grown by 1 % of its diagonal"
+}

@@ -1,0 +1,6 @@
+{
+ "name": "truss-connector",
+ "units": null,
+ "source": "exact/truss-connector.stl",
+ "envelope": "bounding box of the design, grown by 1 % of its diagonal"
+}

@@ -1,0 +1,6 @@
+{
+ "name": "earflange",
+ "units": null,
+ "source": "exact/earflange.STL",
+ "envelope": "bounding box of the design, grown by 1 % of its diagonal"
+}

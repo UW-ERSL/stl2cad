@@ -124,7 +124,7 @@ on both faces, the second face reusing the sketch) and sketch "Base" on the Top 
 dimensioned from the origin, member edges at "w"/2 from construction centerlines, chord edges at "w" from the
 outline, the trusses' bottom edge at "tb"; global variables t, tb, R, w1.., b1...
 
-    python swtruss.py ../casestudies/cantilever/Case7/Cantilever.STL ../casestudies/cantilever/Case7/Cantilever_finalIsoBinary.stl cantilever7_d4 --units m --detail 4
+    python swtruss.py ../data/casestudies/cantilever/case7/cantilever_envelope.stl ../data/casestudies/cantilever/case7/cantilever_design.stl cantilever7_d4 --units m --detail 4
 
 Cantilever 7 (stand-in: every feature agrees at every level, no relation or dimension fails):
 
@@ -159,8 +159,8 @@ extrude / height-field / two-layer tests along each frame axis; retained regions
 (rod / plate / blob) at medial points; segments with thickness, plane or line fit, face contact; part class
 (1, 2a, 2b, 3-7, or a hybrid). Needs numpy, scipy, scikit-image only.
 
-    python analyze.py ../casestudies/cantilever/Case1
-    python analyze.py --all ../casestudies
+    python analyze.py ../data/casestudies/cantilever/case1
+    python analyze.py --all ../data/casestudies
 
 ## Routing (`route.py`) and the validation gate (`validate.py`)
 
@@ -173,7 +173,7 @@ skeleton, weighted by the square of the local radius) lies within 1.5 local radi
 plane. Lengths are relative to analyze's voxel pitch (diagonal / 300). Writes `CASE/results/route.json` with the
 command to run; the units in it are a guess from the size (m below a 1 m diagonal, else in).
 
-    python route.py --all ../casestudies
+    python route.py --all ../data/casestudies
 
 `validate.py` checks a model (STEP or STL) against its TO on one voxel grid (TO diagonal / 250): one solid (several
 solids in the file must fuse into one); volume within 10 %; voxel overlap at least 70 % of the TO and of the model;
@@ -184,7 +184,7 @@ in diagonal). `swtruss.py` runs it at the end and exits with 1 on FAIL; its Soli
 `validation: PASS` or `FAIL: ...` (sketches fully defined, every link made, features and final volume as built).
 
     python validate.py MODEL.step TO.stl --standin NAME_standin.log
-    python validate.py --all ../casestudies          # every CASE/results/*.step; writes validation.json
+    python validate.py --all ../data/casestudies          # every CASE/results/*.step; writes validation.json
 
 On the case studies: the 18 cases route as plates 3, heightfield 5, truss 1 (cantilever Case 7), frame candidate 3
 (knuckle Case 3, stool Case 1, torsion cylinder), none 6 (GE bracket, cantilever Case 9,
@@ -209,7 +209,7 @@ segments: rod, plate, shell, mass, with thick members (an elongated mass segment
 w / t >= 1.5. The method and every threshold are in the module docstring.
 
 `testbed/exact_models.py` writes exact CadQuery models with `truth.json` (type, and patterns where present) to
-../testbed/exact; `testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
+../data/generated/regression; `testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
 resolution 150 and 300); a model with a "direction" in truth.json must be found along it within 2 deg. Includes
 extrusions tilted 10-45 deg in a box, a rotated row of ribs, and a mixed part (2 plates, 2 planar rod trusses,
 a cylindrical roof shell). Current: 21 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
@@ -217,7 +217,31 @@ circular plate, knuckle 1 and stools 1, 2 as labelled; knuckle 2 (domain minus a
 cut IoU 0.74) reads as hybrid.
 
     python testbed/exact_models.py && python testbed/run_classify.py
-    python classify.py --all ../casestudies
+    python classify.py --all ../data/casestudies
+
+### Data layout and generated CAD models
+
+All parts and test sets are under `data/` at the repository root:
+
+    data/real/<name>/            <name>_design.stl (the real part), <name>_envelope.stl (its bounding box, grown by
+                                 1 % of the diagonal), part.json (name, units), results/ (stl2cad outputs, logs)
+    data/casestudies/<study>/[<case>/]
+                                 <study>_envelope.stl (TO design domain), <study>_design.stl (TO result), <study>.prj
+                                 (its GEOMETRY line names the envelope), Pareto.log, results/
+    data/generated/              not in git; rebuilt by the seeded generators (defaults of their OUT argument)
+        basic/NN_TYPE/NAME_SEED/          gen_random.py, 840 models
+        hybrid/TEMPLATE/TEMPLATE_SEED/    gen_hybrid.py, 500 hybrids
+        regression/NN_NAME/               exact_models.py, 21 regression models
+        noisy/                            run_noise.py cache
+
+A generated case holds `<id>_envelope.stl`, `<id>_design.stl`, `<id>.step` (the design as an exact B-rep),
+`<id>_cad.py` and `truth.json`. `<id>_cad.py` is a standalone CadQuery script that rebuilds the design (`part`) and
+the envelope (`envelope`); run it to write the STEP. `testbed/cadtrace.py` writes it while the generator runs: it
+records every CadQuery call (sketch, extrude, revolve, loft, sweep, union, cut) with its numeric parameters, keeps
+the calls the outputs depend on (rejected draws and overlap checks drop out), then runs the script and compares
+volume, area, exact bounding box and centre of mass with the generator's solids; `truth.json` records `cad_check:
+exact` when all agree to 1e-6. The script follows the generator's construction, not a designer's feature tree.
+Old file names (`*_domain.stl`, `*_finalIsoBinary.stl`) and flat test sets are still read.
 
 ### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
 
@@ -230,6 +254,11 @@ hybrids from 10 templates combining plates, struts, curved rods and ellipsoidal 
 >= 4 %); its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
 that passes the extrude test). `run_random.py DIR` classifies each model once in a seeded random rotation,
 resumes after an interruption, and `--report` writes `random_report.txt`; parts with several bodies are left out.
+The rotation is seeded by the case's flat-layout name (`rot_key`: 01_extrude_000, 11_plate_rods_000), so results
+in the nested layout compare with earlier runs.
+
+    python testbed/gen_random.py && python testbed/gen_hybrid.py && python testbed/exact_models.py
+    python testbed/run_random.py ../data/generated/basic && python testbed/run_random.py ../data/generated/hybrid
 
 Results (classify.py at this commit, RES 200, one random rotation each):
 
@@ -288,7 +317,7 @@ The height-field test (`analyze.constraint_tests`) requires a flat base (or mid-
 column ends within 2 voxels of their median. Along a TO direction the domain's faces are oblique, and a corner of
 wall plates on them was anchored to the domain without having a base.
 
-Real parts (`exact/`, 47; `testbed/reports/realparts_vs_stl2cad.txt`, beside stl2cad's `exact/cad` routes, which
+Real parts (`data/real/`, 47; `testbed/reports/realparts_vs_stl2cad.txt`, beside stl2cad's routes in each part's `results/`, which
 `testbed/exact_routes.py` reads): rook revolve + 6 slots (7 features), Gear extrude + 2 cuts, Knuckle extrude +
 1 boss + 2 holes, flange 5 steps, StepBlock extrude + 1 pocket. No valid route: slottedBlock, snapring (revolved
 grooves too small to fit to 0.97), topcover (thin revolved cone boss); these keep the TO decision.

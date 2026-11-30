@@ -49,6 +49,7 @@ class Options:
     area_radius: bool = True
     # output
     out_dir: str = ""
+    name: str = ""                 # output name (default: the input file's stem)
     export_step: bool = True
     export_stl: bool = True
 
@@ -182,7 +183,8 @@ def run(path, o: Options, log=None, mesh=None):
 def save(res, path, o, log=print, out_dir=None):
     out_dir = out_dir or o.out_dir
     os.makedirs(out_dir, exist_ok=True)
-    stem = os.path.splitext(os.path.basename(path))[0] + f"_{res.mode}"
+    base = o.name or os.path.splitext(os.path.basename(path))[0]
+    stem = base + f"_{res.mode}"
     files = []
     if o.export_step:
         f = os.path.join(out_dir, stem + ".step")
@@ -203,7 +205,7 @@ def save(res, path, o, log=print, out_dir=None):
         res.report += f"\nscript: wires script, {msg}"
         if o.export_solidworks:
             from .wires import solidworks_code
-            swname = os.path.splitext(os.path.basename(path))[0] + "_solidworks"
+            swname = base + "_solidworks"
             try:
                 code = solidworks_code(res.extras["wires"], swname)
                 f = os.path.join(out_dir, swname + ".py")
@@ -232,7 +234,7 @@ def save(res, path, o, log=print, out_dir=None):
                                                          or res.extras.get("revolve") is not None):
         from .swgen import solidworks_script, solidworks_revolve_script, verify_with_standin
         t0 = time.time()
-        swname = os.path.splitext(os.path.basename(path))[0] + "_solidworks"
+        swname = base + "_solidworks"
         tol_ = res.extras.get("tolerance", 0.1)
         try:
             if res.extras.get("revolve") is not None:

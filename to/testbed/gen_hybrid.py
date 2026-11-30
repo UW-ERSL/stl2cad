@@ -12,13 +12,17 @@ Clear cases only, as a person would label them at a glance:
   - members that do not share a node stay at least 4 rod radii apart.
 truth.json lists the members by kind with their volume shares, for a later structure layer.
 
-Usage (from to/testbed/):  python gen_hybrid.py OUT [--n 50] [--jobs 2] [--only NAME ...]
+Usage (from to/testbed/):  python gen_hybrid.py [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: ../../data/generated/hybrid;
+                           cases OUT/TEMPLATE/TEMPLATE_SEED/ with _envelope.stl, _design.stl, .step, _cad.py, truth.json)
 """
 import argparse, json, math, os, sys
 import numpy as np
 import cadquery as cq
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cadtrace
+import exact_models
+import gen_random
 from exact_models import sphere, box, rod
 from gen_random import arc_rod, wp
 
@@ -250,6 +254,9 @@ TEMPLATES = [('plate_rods', t_plate_rods, ['plate', 'rod']),
              ('truss_arches', t_truss_arches, ['rod', 'curved rod'])]
 
 
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'hybrid')
+
+
 def build(name, fn, kinds, seed):
     for attempt in range(12):
         rng = np.random.default_rng([sum(map(ord, name)), seed, attempt, 11])
@@ -276,31 +283,38 @@ def build(name, fn, kinds, seed):
 
 
 def make(job):
+    """One hybrid: OUT/TEMPLATE/TEMPLATE_SEED/ with TEMPLATE_SEED_envelope.stl, _design.stl, .step, _cad.py (checked
+    against the solids) and truth.json."""
     name, seed, out = job
     fn, kinds = next((f, k) for n, f, k in TEMPLATES if n == name)
-    d = os.path.join(out, '11_%s_%03d' % (name, seed))
+    base = '%s_%03d' % (name, seed)
+    d = os.path.join(out, name, base)
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
     try:
-        s, share, attempt, members = build(name, fn, kinds, seed)
-        bb = s.BoundingBox()
-        dom = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+        with cadtrace.Tracing(sys.modules[__name__], gen_random, exact_models) as tr:
+            s_t, share, attempt, members = build(name, fn, kinds, seed)
+            bb = s_t.BoundingBox()
+            dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+        s, dom = wp(cadtrace.unwrap(s_t)), wp(cadtrace.unwrap(dom_t))
         os.makedirs(d, exist_ok=True)
-        base = os.path.basename(d)
-        for o, f in ((wp(dom), '_envelope.stl'), (s, '_design.stl')):
+        for o, f in ((dom, '_envelope.stl'), (s, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
-        json.dump(dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
-                       attempt=attempt, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
-                       members=members, volume=s.Volume()), open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        return d, 'ok'
+        info = dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
+                    attempt=attempt, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
+                    members=members, volume=s.Volume())
+        info.update(cadtrace.save(d, base, tr, s_t, dom_t, 'gen_hybrid.%s, seed %d, attempt %d' % (name, seed, attempt)))
+        json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
+        return d, 'ok' if info['cad_check'] == 'exact' else 'ok, CAD script differs: ' + info['cad_check']
     except Exception as e:
         return d, 'FAIL ' + repr(e)[:160]
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('out'); ap.add_argument('--n', type=int, default=50); ap.add_argument('--jobs', type=int, default=2)
+    ap.add_argument('out', nargs='?', default=OUT); ap.add_argument('--n', type=int, default=50)
+    ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--only', nargs='*')
     a = ap.parse_args()
     jobs = [(n, s, a.out) for n, f, k in TEMPLATES if not a.only or n in a.only for s in range(a.n)]

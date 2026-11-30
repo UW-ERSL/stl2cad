@@ -1,9 +1,10 @@
-"""Route of each stl2cad exact/cad/<name>_exact.py: revolve, 2.5D (extrude when every operation spans the full
+"""Route of each stl2cad data/real/<name>/results/<name>_exact.py: revolve, 2.5D (extrude when every operation spans the full
 height, else stepped; revolved or off-axis material marked "+ bosses"), a surface arrangement, or a special builder.
-Usage: python exact_routes.py ../../exact/cad > routes.json   (JSON {name: [route, detail]})"""
+Usage: python exact_routes.py ../../data/real > routes.json   (every data/real/<name>/results/<name>_exact.py;
+       JSON {name: [route, detail]})"""
 import ast, glob, json, os, re, sys
 out = {}
-for f in sorted(glob.glob(os.path.join(sys.argv[1], '*_exact.py'))):
+for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', '*_exact.py'), recursive=True)):
     n = os.path.basename(f)[:-9]
     s = open(f).read()
     d = ' '.join((ast.get_docstring(ast.parse(s)) or '').split())
