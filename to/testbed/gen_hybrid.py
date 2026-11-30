@@ -257,8 +257,8 @@ TEMPLATES = [('plate_rods', t_plate_rods, ['plate', 'rod']),
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'hybrid')
 
 
-def build(name, fn, kinds, seed):
-    for attempt in range(12):
+def build(name, fn, kinds, seed, attempts=range(12)):
+    for attempt in attempts:
         rng = np.random.default_rng([sum(map(ord, name)), seed, attempt, 11])
         try:
             M = fn(rng)
@@ -279,7 +279,7 @@ def build(name, fn, kinds, seed):
         if not s.isValid() or len(s.Solids()) != 1 or s.Volume() < 0.85 * tot:   # OCC can drop members silently
             continue
         return s, share, attempt, [k for k, _ in M if k != 'node']
-    raise RuntimeError('no valid draw in 12 attempts')
+    raise RuntimeError('no valid draw in attempts %s' % list(attempts))
 
 
 def make(job):
@@ -293,20 +293,34 @@ def make(job):
         return d, 'exists'
     try:
         os.makedirs(d, exist_ok=True)
-        for spin in range(4):                                  # the STEP file must read back as written
+        good, why, first = None, [], None
+        for spin in range(gen_random.SPINS):                   # the STEP file must read back as written
             exact_models.SPIN = spin
-            with cadtrace.Tracing(fn, build, sys.modules[__name__], gen_random, exact_models) as tr:
-                s_t, share, attempt, members = build(name, fn, kinds, seed)
-                bb = s_t.BoundingBox()
-                dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+            try:
+                # spin 0 picks the draw; later spins rebuild that draw only, so the shape stays the same
+                with cadtrace.Tracing(fn, build, sys.modules[__name__], gen_random, exact_models) as tr:
+                    s_t, share, attempt, members = build(name, fn, kinds, seed,
+                                                         range(12) if spin == 0 else [first])
+                    bb = s_t.BoundingBox()
+                    dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+            except Exception as e:                             # a turned seam OCC cannot fuse: try the next
+                if spin == 0:
+                    raise
+                why.append('spin %d: %r' % (spin, e))
+                continue
+            first = attempt if spin == 0 else first
             s, dom = wp(cadtrace.unwrap(s_t)), wp(cadtrace.unwrap(dom_t))
             info = dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
                         attempt=attempt, spin=spin, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
                         members=members, volume=s.Volume())
             info.update(cadtrace.save(d, base, tr, s_t, dom_t, 'gen_hybrid.%s, seed %d, attempt %d%s' % (
                 name, seed, attempt, ', spin %d' % spin if spin else '')))
+            good = info, dom, s                                # the files on disk are this build's
             if info['step_check'] == 'exact':
                 break
+        if good is None:
+            raise RuntimeError('; '.join(why))
+        info, dom, s = good
         for o, f in ((dom, '_envelope.stl'), (s, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)

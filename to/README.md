@@ -243,10 +243,10 @@ volume, area, exact bounding box and centre of mass with the generator's solids;
 exact` when all agree to 1e-6. It also reads `<id>.step` back and compares volume and sorted face areas (to 1e-6,
 integrated to 1e-9) and validity: `step_check: exact` when they agree. OCC's STEP reader can rebuild a sphere or
 torus face whose trimming wire crosses the face's seam on the wrong side of that wire (the solid read back has the
-wrong volume or is invalid). The generators then rebuild the case with `exact_models.SPIN` 1 to 3, which turns
+wrong volume or is invalid). The generators then rebuild the same draw with `exact_models.SPIN` 1 to 5, which turns
 spheres, cylinders and rod profiles about their own axes and builds tori as two fused halves; the shape is the
-same, the seams move, and the script records the turns (`spin` in `truth.json`). The script follows the
-generator's construction, not a designer's feature tree.
+same, the seams move, and the script records the turns (`spin` in `truth.json`). A turn OCC cannot fuse is
+skipped. The script follows the generator's construction, not a designer's feature tree.
 Old file names (`*_domain.stl`, `*_finalIsoBinary.stl`) and flat test sets are still read.
 
 `testbed/verify_cad.py [ROOT]` checks the files of every case independently of the generators, in workers that import

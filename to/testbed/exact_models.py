@@ -20,7 +20,7 @@ L, W, H = 120.0, 40.0, 20.0                     # cantilever-like box domain
 
 
 SPIN = 0     # turns spheres, tori and rod profiles about their own axes; the shape is the same, only the seam
-             # moves (a generator retries with SPIN 1, 2, 3 when the STEP file does not read back as written)
+             # moves (a generator retries with SPIN 1 to 5 when the STEP file does not read back as written)
 
 
 def sphere(r):
@@ -30,12 +30,14 @@ def sphere(r):
 
 
 def torus(R, r):
-    """A torus about z through the origin. With SPIN, as its outer and inner halves (split along the minor
-    circle) fused, turned about z: OCC reads back a fused whole torus face with holes as an invalid solid."""
+    """A torus about z through the origin. With SPIN, as two halves of its tube fused (split along two circles
+    about z whose place moves with SPIN), turned about z: OCC reads back a fused whole torus face with holes
+    as an invalid solid."""
     if not SPIN:
         return cq.Solid.makeTorus(R, r)
-    s = cq.Solid.makeTorus(R, r, angleDegrees1=-90, angleDegrees2=90).fuse(
-        cq.Solid.makeTorus(R, r, angleDegrees1=90, angleDegrees2=270))
+    a = -90.0 + 29.0 * (SPIN - 1)
+    s = cq.Solid.makeTorus(R, r, angleDegrees1=a, angleDegrees2=a + 180).fuse(
+        cq.Solid.makeTorus(R, r, angleDegrees1=a + 180, angleDegrees2=a + 360))
     return s.rotate(cq.Vector(), cq.Vector(0, 0, 1), 37.0 * SPIN)
 
 
@@ -346,18 +348,26 @@ def main():
     for n, name, f in MODELS:
         d = os.path.join(out, '%02d_%s' % (n, name))
         os.makedirs(d, exist_ok=True)
-        for SPIN in range(4):                                  # the STEP file must read back as written
-            with cadtrace.Tracing(f, sys.modules[__name__]) as tr:
-                dom_t, part_t, info = f()
-            dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
-            dom = dom.val() if isinstance(dom, cq.Workplane) else dom
-            part = part.val() if isinstance(part, cq.Workplane) else part
-            assert part.isValid(), name
+        good = None
+        for SPIN in range(6):                                  # the STEP file must read back as written
+            try:
+                with cadtrace.Tracing(f, sys.modules[__name__]) as tr:
+                    dom_t, part_t, info = f()
+                dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
+                dom = dom.val() if isinstance(dom, cq.Workplane) else dom
+                part = part.val() if isinstance(part, cq.Workplane) else part
+                assert part.isValid(), name
+            except Exception:                                  # a turned seam OCC cannot fuse: try the next
+                if SPIN == 0:
+                    raise
+                continue
             info.update(spin=SPIN)
             info.update(cadtrace.save(d, name, tr, part_t, dom_t, 'exact_models (%02d %s)%s' % (
                 n, name, ', spin %d' % SPIN if SPIN else '')))
+            good = info, dom, part                             # the files on disk are this build's
             if info['step_check'] == 'exact':
                 break
+        info, dom, part = good
         SPIN = 0
         cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
                             angularTolerance=0.1)

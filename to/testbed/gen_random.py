@@ -520,6 +520,9 @@ GENS = [('extrude', 1, g_extrude_mix, 80), ('stepped', 2, g_stepped, 80),
         ('mass', 10, g_mass, 20), ('hybrid', 11, g_hybrid, 100)]
 
 
+SPINS = 6                                                      # builds tried with the seams moved
+
+
 def make(job):
     """One model: OUT/NN_TYPE/NAME_SEED/ with NAME_SEED_envelope.stl, NAME_SEED_design.stl, NAME_SEED.step (the
     design), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope, checked against them) and
@@ -529,8 +532,8 @@ def make(job):
     d = os.path.join(out, '%02d_%s' % (t, name), base)
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
-    def draw():
-        for attempt in range(4):                               # a draw OCC cannot fuse is redrawn
+    def draw(attempts):
+        for attempt in attempts:                               # a draw OCC cannot fuse is redrawn
             rng = np.random.default_rng([sum(map(ord, name)), seed, attempt])
             try:
                 with cadtrace.Tracing(g, sys.modules[__name__], exact_models) as tr:
@@ -539,23 +542,37 @@ def make(job):
                 if part.isValid() and len(part.Solids()) == 1:
                     break
             except Exception:
-                if attempt == 3:
+                if attempt == attempts[-1]:
                     raise
         return tr, dom_t, part_t, info, attempt
 
     try:
         os.makedirs(d, exist_ok=True)
-        for spin in range(4):                                  # the STEP file must read back as written
+        good, why, first = None, [], None
+        for spin in range(SPINS):                              # the STEP file must read back as written
             exact_models.SPIN = spin
-            tr, dom_t, part_t, info, attempt = draw()
+            try:
+                # spin 0 picks the draw; later spins rebuild that draw only, so the shape stays the same
+                tr, dom_t, part_t, info, attempt = draw(range(4) if spin == 0 else [first])
+                dom, part = wp(cadtrace.unwrap(dom_t)), wp(cadtrace.unwrap(part_t))
+                ns = len(part.Solids())
+                if spin == 0:
+                    first = attempt
+                assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
+            except Exception as e:                             # a turned seam OCC cannot fuse: try the next
+                if spin == 0:
+                    raise
+                why.append('spin %d: %r' % (spin, e))
+                continue
             info.update(attempt=attempt, spin=spin)
-            dom, part = wp(cadtrace.unwrap(dom_t)), wp(cadtrace.unwrap(part_t))
-            ns = len(part.Solids())
-            assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
             info.update(cadtrace.save(d, base, tr, part_t, dom_t, 'gen_random.%s, seed %d, attempt %d%s' %
                                       (g.__name__, seed, attempt, ', spin %d' % spin if spin else '')))
+            good = info, dom, part, ns                         # the files on disk are this build's
             if info['step_check'] == 'exact':
                 break
+        if good is None:
+            raise RuntimeError('; '.join(why))
+        info, dom, part, ns = good
         for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
