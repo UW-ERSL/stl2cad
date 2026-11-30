@@ -1,0 +1,172 @@
+"""Close the loop on exact models: rebuild every generated case from its design STL alone with stl2cad, and
+compare the rebuilt solid with the case's own CAD.
+
+For each case folder below DIR (a truth.json with a step file), in its own process with a time limit:
+
+  1. stl2cad (exact mode, units mm) reads <id>_design.stl and writes into <case>/results/:
+     <id>_exact.step, <id>_exact.py (CadQuery script, verified by stl2cad), <id>_solidworks.py (SolidWorks
+     feature tree, checked on the CadQuery stand-in of the SolidWorks API) and <id>_exact_report.txt;
+  2. the rebuilt STEP is compared with the case's STEP (the generator's CAD): volume and area, integrated to
+     1e-9, bounding box and centre of mass, relative to the bounding-box diagonal.
+
+A case is `exact` when volume and area agree to EXACT (relative) and box and centre to EXACT of the diagonal
+(the same B-rep), `match` when they agree to MATCH (the dimensions are recovered to about the STL's facet
+accuracy: the STL is written with 0.02 mm chord error and stl2cad snaps to clean values within its tolerance),
+`wrong` otherwise, `failed` when no STEP was written (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
+--redo starts over); --report prints the summary by generator from the results file.
+
+Usage (from to/testbed/):  python run_stl2cad.py DIR [--jobs N] [--timeout S] [--redo] [--report]
+   DIR: ../../data/generated/basic, ../../data/generated/hybrid or ../../data/generated/regression
+"""
+import argparse, glob, json, os, re, subprocess, sys, time
+from collections import Counter, defaultdict
+
+EXACT = 1e-6            # relative: volume, area; of the diagonal: bounding box, centre
+MATCH = 1e-3
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+
+
+def props(shape):
+    from OCP.GProp import GProp_GProps
+    from OCP.BRepGProp import BRepGProp
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    g = GProp_GProps(); BRepGProp.VolumeProperties_s(shape.wrapped, g, 1e-9, True, False)
+    h = GProp_GProps(); BRepGProp.SurfaceProperties_s(shape.wrapped, h, 1e-9, False)
+    b = Bnd_Box(); BRepBndLib.AddOptimal_s(shape.wrapped, b, False, False)
+    c = g.CentreOfMass()
+    return g.Mass(), h.Mass(), b.Get(), (c.X(), c.Y(), c.Z())
+
+
+def compare(a, b):
+    """Differences between the solids in two STEP files: volume and area relative, box and centre of the
+    diagonal of a's box."""
+    import cadquery as cq
+    (va, aa, ba, ca), (vb, ab, bb, cb) = (props(cq.importers.importStep(f).val()) for f in (a, b))
+    L = max(x - y for x, y in zip(ba[3:], ba[:3]))
+    return dict(volume=abs(va - vb) / va, area=abs(aa - ab) / aa,
+                bbox=max(abs(x - y) for x, y in zip(ba, bb)) / L,
+                centre=max(abs(x - y) for x, y in zip(ca, cb)) / L)
+
+
+def parse_report(text):
+    out = {}
+    m = re.search(r'solid valid: (\w+), faces: (\d+)', text)
+    if m:
+        out.update(valid=m.group(1) == 'True', faces=int(m.group(2)))
+    m = re.search(r'^mode: (\w+)', text, re.M)
+    if m:
+        out['mode'] = m.group(1)
+    d = re.findall(r'(ref_to_model|model_to_ref)\s+mean [\d.]+\s+median [\d.]+\s+p95 [\d.]+\s+max ([\d.]+)', text)
+    out.update({k + '_max': float(v) for k, v in d})
+    m = re.search(r'^script: (.*)$', text, re.M)
+    if m:
+        s = m.group(1)
+        out['script'] = 'none' if s.startswith('not written') else s.split(' script')[0]
+        out['script_msg'] = s[:200]
+    m = re.search(r'^SolidWorks script: (.*)$', text, re.M)
+    out['solidworks'] = bool(m and not m.group(1).startswith('not written'))
+    out['solidworks_msg'] = m.group(1)[:200] if m else 'no feature sequence'
+    return out
+
+
+def one(job):
+    case, rel, timeout = job
+    tr = json.load(open(os.path.join(case, 'truth.json')))
+    base = tr['step'][:-len('.step')]
+    res = os.path.join(case, 'results')
+    out = dict(case=rel, generator=tr.get('generator', base), type=tr.get('type'))
+    t0 = time.time()
+    cmd = [sys.executable, '-m', 'stl2cad.cli', os.path.join(case, base + '_design.stl'), '--units', 'mm',
+           '--mode', 'exact', '--name', base, '-o', res]
+    try:
+        os.makedirs(res, exist_ok=True)
+        with open(os.path.join(res, base + '_stl2cad.log'), 'w') as f:
+            rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=REPO).returncode
+        out['rc'] = rc
+    except subprocess.TimeoutExpired:
+        out['rc'] = 'timeout'
+    out['seconds'] = round(time.time() - t0, 1)
+    rep = os.path.join(res, base + '_exact_report.txt')
+    if os.path.exists(rep):
+        out.update(parse_report(open(rep).read()))
+    step = os.path.join(res, base + '_exact.step')
+    if os.path.exists(step):
+        try:
+            out.update({'d_' + k: v for k, v in compare(os.path.join(case, tr['step']), step).items()})
+        except Exception as e:
+            out['compare_error'] = repr(e)[:200]
+    out['result'] = verdict(out)
+    return out
+
+
+def verdict(r):
+    if 'd_volume' not in r:
+        return 'failed'
+    d = max(r['d_' + k] for k in ('volume', 'area', 'bbox', 'centre'))
+    return 'exact' if d <= EXACT else 'match' if d <= MATCH else 'wrong'
+
+
+def report(rows, path=None):
+    for r in rows:
+        r['result'] = verdict(r)
+    by = defaultdict(list)
+    for r in rows:
+        by[r['generator']].append(r)
+    L = ['%-18s %4s %6s %6s %6s %6s   %-28s %4s' % ('generator', 'n', 'exact', 'match', 'wrong', 'failed',
+                                                    'CadQuery script', 'SW')]
+    for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
+        rs = by[g]
+        c = Counter(r['result'] for r in rs)
+        k = Counter(r.get('script', 'none') for r in rs)
+        L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % (
+            g, len(rs), c['exact'], c['match'], c['wrong'], c['failed'],
+            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks'))))
+    c = Counter(r['result'] for r in rows)
+    L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
+                                                       c['failed'], '', sum(1 for r in rows if r.get('solidworks'))))
+    L.append('exact: volume, area to %g, box and centre to %g of the diagonal; match: to %g' % (EXACT, EXACT, MATCH))
+    text = '\n'.join(L) + '\n'
+    if path:
+        open(path, 'w').write(text)
+    print(text)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('dir')
+    ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument('--timeout', type=int, default=900, help='seconds per case')
+    ap.add_argument('--redo', action='store_true'); ap.add_argument('--report', action='store_true')
+    ap.add_argument('--only', nargs='*', help='generators to run')
+    a = ap.parse_args()
+    res = os.path.join(a.dir, 'stl2cad_results.jsonl')
+    if a.redo and os.path.exists(res):
+        os.remove(res)
+    rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
+    if a.report:
+        return report(rows, os.path.join(a.dir, 'stl2cad_report.txt'))
+    done = {r['case'] for r in rows}
+    cases = []
+    for t in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True)):
+        c = os.path.dirname(t)
+        rel = os.path.relpath(c, a.dir).replace(os.sep, '/')
+        tr = json.load(open(t))
+        if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only):
+            cases.append((c, rel, a.timeout))
+    print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
+    from multiprocessing import Pool
+    with Pool(a.jobs, maxtasksperchild=20) as p, open(res, 'a') as f:
+        for i, out in enumerate(p.imap_unordered(one, cases), 1):
+            f.write(json.dumps(out) + '\n'); f.flush()
+            rows.append(out)
+            print('%-40s %-6s %-12s SW %-3s %5.0fs' % (out['case'], out['result'], out.get('script', '-'),
+                                                       'yes' if out.get('solidworks') else 'no', out['seconds']),
+                  flush=True)
+            if i % 50 == 0:
+                report(rows)
+    report(rows, os.path.join(a.dir, 'stl2cad_report.txt'))
+
+
+if __name__ == '__main__':
+    main()
