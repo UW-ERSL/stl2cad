@@ -69,6 +69,7 @@ SMOOTH_DEG = 35.0       # touching segments of one type closer than this in dire
 MIN_SEG = 0.003
 FLAT = 0.2              # plate: RMS distance of the mid-surface from its plane < FLAT x thickness
 CORE = 0.7              # ... or this share of it within 2 FLAT x thickness of one plane (a plate carrying a dome's rim)
+CURVED = 0.65           # ... unless a quadratic surface fits it this much better than the plane (RMS ratio): curved
 STRAIGHT = 0.04         # rod: RMS distance of the axis points from their line < STRAIGHT x length
 HYBRID_SHARE = 0.15
 PURE_SHARE = 0.75
@@ -620,6 +621,18 @@ def segments(V, K, sh):
 
 # ---------------------------------------------------------------- 8. segment properties
 
+def curved(P, c, n):
+    """The points P bend: the RMS distance from the best quadratic surface over the plane (c, n) is below CURVED x
+    the RMS distance from the plane. A curved shell patch (a cylinder wall: 0.47 to 0.54) drops; a plate carrying a
+    rim (1.0) or a noisy TO plate (0.74 to 0.92) does not."""
+    u = (P - c) - np.outer((P - c) @ n, n)
+    b = np.linalg.svd(u, full_matrices=False)[2][:2]
+    x, z = u @ b.T, (P - c) @ n
+    A = np.c_[np.ones(len(x)), x, x[:, 0] ** 2, x[:, 0] * x[:, 1], x[:, 1] ** 2]
+    r = z - A @ np.linalg.lstsq(A, z, rcond=None)[0]
+    return float(np.sqrt(np.mean(r ** 2))) < CURVED * float(np.sqrt(np.mean(z ** 2)))
+
+
 def describe(L, info, V, D, sh, lo, h):
     DT, R = sh['DT'], sh['R']
     dd = ndi.distance_transform_edt(np.pad(D, 1))[1:-1, 1:-1, 1:-1]
@@ -663,7 +676,8 @@ def describe(L, info, V, D, sh, lo, h):
                         Q = P[d <= np.quantile(d, CORE)]
                     d = np.abs((P - cq_) @ nq)
                     core = d <= np.quantile(d, CORE)
-                    if float(np.sqrt(np.mean(d[core] ** 2))) / tk < FLAT and (d <= 2 * FLAT * tk).mean() >= CORE:
+                    if float(np.sqrt(np.mean(d[core] ** 2))) / tk < FLAT and (d <= 2 * FLAT * tk).mean() >= CORE \
+                            and not curved(P, cq_, nq):
                         seg['kind'] = 'plate'
                         seg['flat_core'] = round(float((d <= 2 * FLAT * tk).mean()), 3)
             elif inf['type'] == 'rod':

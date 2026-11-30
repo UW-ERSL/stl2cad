@@ -78,22 +78,45 @@ def g_extrude(rng):
     return dom, s, info
 
 
+EDGE_M = 2.0       # g_stepped: margin (mm) between a feature and the base's outer edge
+
+
 def g_stepped(rng):
+    """Base prism with bosses to one or two higher levels, bores, blind pockets and through holes, all along z.
+    Every boss, bore, pocket and hole lies inside the base's outline with a margin of EDGE_M (no feature straddles
+    an outer edge: a boss hanging over the edge is no easy case for a human)."""
     L, W = rng.uniform(60, 150), rng.uniform(30, 90)
     t0 = rng.uniform(4, 10)
     base, kind, _ = prism(rng, L, W, t0, 0)
+
+    def inside(x, y, r, square=False):                       # the footprint, grown by EDGE_M, within the base
+        e = r + EDGE_M
+        fp = cq.Solid.makeBox(2 * e, 2 * e, t0, cq.Vector(x - e, y - e, 0)) if square else \
+            cq.Solid.makeCylinder(e, t0, cq.Vector(x, y, 0))
+        return abs(base.intersect(fp).Volume() - fp.Volume()) <= 1e-6 * fp.Volume()
+
     levels = sorted(set(round(t0 + rng.uniform(4, 20), 1) for _ in range(rng.integers(1, 3))))
     nb = int(rng.integers(1, 5))
-    bs = holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, nb, 4, max(5, min(L, W) / 5))
+    for _ in range(50):                                      # bosses inside the outline (at least one)
+        bs = [(x, y, r, rng.random() >= 0.6) for x, y, r in
+              holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, nb, 4, max(5, min(L, W) / 5))]
+        bs = [b for b in bs if inside(*b)]
+        if bs:
+            break
+    else:
+        raise ValueError('no boss fits inside the base outline')
     s = base
-    for i, (x, y, r) in enumerate(bs):
+    for i, (x, y, r, sq) in enumerate(bs):
         h = levels[i % len(levels)]
-        boss = cq.Solid.makeCylinder(r, h, cq.Vector(x, y, 0)) if rng.random() < 0.6 else \
-            cq.Solid.makeBox(2 * r, 2 * r, h, cq.Vector(x - r, y - r, 0))
+        boss = cq.Solid.makeBox(2 * r, 2 * r, h, cq.Vector(x - r, y - r, 0)) if sq else \
+            cq.Solid.makeCylinder(r, h, cq.Vector(x, y, 0))
         s = s.fuse(boss)
         if rng.random() < 0.5:                                 # bore through the boss
             s = s.cut(cq.Solid.makeCylinder(0.5 * r, h + 2, cq.Vector(x, y, -1)))
-    for x, y, r in holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, int(rng.integers(0, 3)), 3, 8, avoid=bs):
+    avoid = [(x, y, r) for x, y, r, _ in bs]
+    for x, y, r in holes_in(rng, 0.1 * L, 0.1 * W, 0.9 * L, 0.9 * W, int(rng.integers(0, 3)), 3, 8, avoid=avoid):
+        if not inside(x, y, r):
+            continue
         if rng.random() < 0.5:                                 # blind pocket from the top of the base
             s = s.cut(cq.Solid.makeCylinder(r, t0, cq.Vector(x, y, 0.5 * t0)))
         else:
