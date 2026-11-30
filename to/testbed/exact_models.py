@@ -323,7 +323,7 @@ def main():
     for n, name, f in MODELS:
         d = os.path.join(out, '%02d_%s' % (n, name))
         os.makedirs(d, exist_ok=True)
-        with cadtrace.Tracing(sys.modules[__name__]) as tr:
+        with cadtrace.Tracing(f, sys.modules[__name__]) as tr:
             dom_t, part_t, info = f()
         dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
         dom = dom.val() if isinstance(dom, cq.Workplane) else dom

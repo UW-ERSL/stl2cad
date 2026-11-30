@@ -185,22 +185,29 @@ class _CQ:
 
 
 class Tracing:
-    """Replace `cq` in the given modules with the recording proxy for the duration of the block."""
+    """Replace `cq` with the recording proxy for the duration of the block, in each target: a module, a function
+    (its __globals__) or a globals dict. Pass the generator functions themselves: a worker started by spawn (Windows)
+    can hold two copies of the main module, and only the generator's own globals are the ones it reads."""
 
-    def __init__(self, *modules):
-        self.modules, self.rec = modules, _Rec()
+    def __init__(self, *targets):
+        self.rec = _Rec()
+        self.dicts = []
+        for t in targets:
+            d = t if isinstance(t, dict) else t.__globals__ if callable(t) and hasattr(t, '__globals__') else t.__dict__
+            if 'cq' in d and all(d is not x for x in self.dicts):
+                self.dicts.append(d)
 
     def __enter__(self):
         _CURRENT.append(self.rec)
-        self.saved = [m.cq for m in self.modules]
+        self.saved = [d['cq'] for d in self.dicts]
         proxy = _CQ(self.rec)
-        for m in self.modules:
-            m.cq = proxy
+        for d in self.dicts:
+            d['cq'] = proxy
         return self
 
     def __exit__(self, *exc):
-        for m, c in zip(self.modules, self.saved):
-            m.cq = c
+        for d, c in zip(self.dicts, self.saved):
+            d['cq'] = c
         _CURRENT.remove(self.rec)
         return False
 

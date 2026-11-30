@@ -292,7 +292,7 @@ def make(job):
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
     try:
-        with cadtrace.Tracing(sys.modules[__name__], gen_random, exact_models) as tr:
+        with cadtrace.Tracing(fn, build, sys.modules[__name__], gen_random, exact_models) as tr:
             s_t, share, attempt, members = build(name, fn, kinds, seed)
             bb = s_t.BoundingBox()
             dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)

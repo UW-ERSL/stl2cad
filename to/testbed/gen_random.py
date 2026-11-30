@@ -533,7 +533,7 @@ def make(job):
         for attempt in range(4):                               # a draw OCC cannot fuse is redrawn
             rng = np.random.default_rng([sum(map(ord, name)), seed, attempt])
             try:
-                with cadtrace.Tracing(sys.modules[__name__], exact_models) as tr:
+                with cadtrace.Tracing(g, sys.modules[__name__], exact_models) as tr:
                     dom_t, part_t, info = g(rng)
                 part = wp(cadtrace.unwrap(part_t))
                 if part.isValid() and len(part.Solids()) == 1:
