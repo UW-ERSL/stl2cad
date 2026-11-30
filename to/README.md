@@ -243,6 +243,13 @@ volume, area, exact bounding box and centre of mass with the generator's solids;
 exact` when all agree to 1e-6. The script follows the generator's construction, not a designer's feature tree.
 Old file names (`*_domain.stl`, `*_finalIsoBinary.stl`) and flat test sets are still read.
 
+`testbed/verify_cad.py [ROOT]` checks the files of every case independently of the generators, in workers that import
+only CadQuery, NumPy and trimesh: the script runs with fresh globals and gives one valid solid for `part` and for
+`envelope`; the symmetric difference between the script's part and `<id>.step` is at most 1e-6 of its volume; and
+`<id>_design.stl` and `<id>_envelope.stl` match the script's solids tessellated as they were exported (0.02 mm,
+0.1 rad) to 0.01 mm. It writes `verify_results.jsonl` (resumable) and `verify_report.txt` in ROOT. On samples: 21
+regression models and 48 hybrids pass, symmetric difference 0, about 6 s per case (17 s at most).
+
 ### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
 
 `gen_random.py` draws 840 exact models from seeded generators: 80 per basic type (20 masses) and 100 hybrids. The
