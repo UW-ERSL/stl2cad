@@ -27,6 +27,7 @@ class _Rec:
         self.lines = {}                       # name -> (expression, dependencies)
         self.order = []
         self.n = 0
+        self.ids = {}                         # id(real object) -> (name, object): a recorded object met unwrapped
 
     def add(self, expr, deps):
         name = 'v%d' % self.n
@@ -34,6 +35,9 @@ class _Rec:
         self.lines[name] = (expr, set(deps))
         self.order.append(name)
         return name
+
+
+_CURRENT = []                                 # the active recorders (innermost last)
 
 
 class T:
@@ -114,6 +118,9 @@ def _enc(x):
         parts = [(_enc(k), _enc(v)) for k, v in x.items()]
         return '{%s}' % ', '.join('%s: %s' % (k[0], v[0]) for k, v in parts), \
             set().union(*[k[1] | v[1] for k, v in parts]) if parts else set()
+    if isinstance(x, CQ_TYPES) and _CURRENT and id(x) in _CURRENT[-1].ids and _CURRENT[-1].ids[id(x)][1] is x:
+        name = _CURRENT[-1].ids[id(x)][0]                    # a recorded object that came back unwrapped
+        return name, {name.split('[')[0]}                    # (a method returning its own workplane)
     if isinstance(x, cadquery.Vector):                       # made outside the recording
         return 'cq.Vector(%r, %r, %r)' % (x.x, x.y, x.z), set()
     raise TypeError('cadtrace: cannot write %r (%s) into the script' % (x, type(x).__name__))
@@ -122,9 +129,12 @@ def _enc(x):
 def _wrap(rec, res, expr, deps):
     if isinstance(res, CQ_TYPES):
         name = rec.add(expr, deps)
+        rec.ids[id(res)] = (name, res)
         return T(res, name, [name], rec)
     if isinstance(res, (list, tuple)) and res and all(isinstance(r, CQ_TYPES) for r in res):
         name = rec.add(expr, deps)
+        for i, r in enumerate(res):
+            rec.ids.setdefault(id(r), ('%s[%d]' % (name, i), r))
         return type(res)(T(r, '%s[%d]' % (name, i), [name], rec) for i, r in enumerate(res))
     return res
 
@@ -135,8 +145,11 @@ class _Call:
 
     def __call__(self, *args, **kw):
         res = self.fn(*_un(args), **_un(kw))
-        pa = [_enc(a) for a in args]
-        pk = [(k, _enc(v)) for k, v in kw.items()]
+        try:
+            pa = [_enc(a) for a in args]
+            pk = [(k, _enc(v)) for k, v in kw.items()]
+        except TypeError as e:
+            raise TypeError('%s, in a call to %s (CadQuery %s)' % (e, self.path, cadquery.__version__)) from None
         code = '%s(%s)' % (self.path, ', '.join([p[0] for p in pa] + ['%s=%s' % (k, v[0]) for k, v in pk]))
         deps = set(self.deps).union(*[p[1] for p in pa], *[v[1] for _, v in pk])
         return _wrap(self.rec, res, code, deps)
@@ -178,6 +191,7 @@ class Tracing:
         self.modules, self.rec = modules, _Rec()
 
     def __enter__(self):
+        _CURRENT.append(self.rec)
         self.saved = [m.cq for m in self.modules]
         proxy = _CQ(self.rec)
         for m in self.modules:
@@ -187,6 +201,7 @@ class Tracing:
     def __exit__(self, *exc):
         for m, c in zip(self.modules, self.saved):
             m.cq = c
+        _CURRENT.remove(self.rec)
         return False
 
     def script(self, outputs, header=''):
