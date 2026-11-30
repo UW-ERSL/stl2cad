@@ -14,7 +14,7 @@ A case is `exact` when volume and area agree to EXACT (relative) and box and cen
 accuracy: the STL is written with 0.02 mm chord error and stl2cad snaps to clean values within its tolerance),
 `wrong` otherwise, `rejected` when stl2cad's own acceptance check (distance and volume against the STL)
 refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
---redo starts over); --report prints the summary by generator from the results file.
+--redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
 Usage (from to/testbed/):  python run_stl2cad.py DIR [--jobs N] [--timeout S] [--redo] [--report]
    DIR: ../../data/generated/basic, ../../data/generated/hybrid or ../../data/generated/regression
@@ -155,9 +155,11 @@ def main():
     ap.add_argument('--only', nargs='*', help='generators to run')
     a = ap.parse_args()
     res = os.path.join(a.dir, 'stl2cad_results.jsonl')
-    if a.redo and os.path.exists(res):
-        os.remove(res)
     rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
+    if a.redo:                                   # with --only, the other generators' rows are kept
+        rows = [r for r in rows if a.only and r.get('generator') not in a.only]
+        with open(res, 'w') as f:
+            f.writelines(json.dumps(r) + '\n' for r in rows)
     if a.report:
         return report(rows, os.path.join(a.dir, 'stl2cad_report.txt'))
     done = {r['case'] for r in rows}
