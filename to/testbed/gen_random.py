@@ -17,7 +17,7 @@ import cadquery as cq
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cadtrace
 import exact_models
-from exact_models import TYPES, sphere, box, rod
+from exact_models import TYPES, sphere, torus, circle, box, rod
 
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'basic')
@@ -301,7 +301,7 @@ def g_frame(rng):
 def arc_rod(a, m, b, r):
     e = cq.Edge.makeThreePointArc(cq.Vector(*a), cq.Vector(*m), cq.Vector(*b))
     w = cq.Wire.assembleEdges([e])
-    prof = cq.Wire.makeCircle(r, e.startPoint(), e.tangentAt(0))
+    prof = circle(r, e.startPoint(), e.tangentAt(0))
     return cq.Solid.sweep(prof, [], w, isFrenet=True)
 
 
@@ -313,10 +313,10 @@ def g_curved(rng):
         for i in range(k):
             hx = cq.Wire.makeHelix(pitch=(h - 2 * r) / turn, height=h - 2 * r, radius=R) \
                 .rotate(cq.Vector(), cq.Vector(0, 0, 1), 360.0 * i / k).translate(cq.Vector(0, 0, r))
-            parts.append(cq.Solid.sweep(cq.Wire.makeCircle(r, hx.startPoint(), hx.tangentAt(0)), [], hx,
+            parts.append(cq.Solid.sweep(circle(r, hx.startPoint(), hx.tangentAt(0)), [], hx,
                                         isFrenet=True))
         for zz in (r, h - r):
-            parts.append(cq.Solid.makeTorus(R, r).translate(cq.Vector(0, 0, zz)))
+            parts.append(torus(R, r).translate(cq.Vector(0, 0, zz)))
         s = parts[0]
         for p in parts[1:]:
             s = s.fuse(p).clean()
@@ -529,7 +529,7 @@ def make(job):
     d = os.path.join(out, '%02d_%s' % (t, name), base)
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
-    try:
+    def draw():
         for attempt in range(4):                               # a draw OCC cannot fuse is redrawn
             rng = np.random.default_rng([sum(map(ord, name)), seed, attempt])
             try:
@@ -541,22 +541,42 @@ def make(job):
             except Exception:
                 if attempt == 3:
                     raise
-        info['attempt'] = attempt
+        return tr, dom_t, part_t, info, attempt
+
+    try:
         os.makedirs(d, exist_ok=True)
-        dom, part = wp(cadtrace.unwrap(dom_t)), wp(cadtrace.unwrap(part_t))
-        ns = len(part.Solids())
-        assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
+        for spin in range(4):                                  # the STEP file must read back as written
+            exact_models.SPIN = spin
+            tr, dom_t, part_t, info, attempt = draw()
+            info.update(attempt=attempt, spin=spin)
+            dom, part = wp(cadtrace.unwrap(dom_t)), wp(cadtrace.unwrap(part_t))
+            ns = len(part.Solids())
+            assert part.isValid() and ns == 1, 'invalid or %d solids' % ns
+            info.update(cadtrace.save(d, base, tr, part_t, dom_t, 'gen_random.%s, seed %d, attempt %d%s' %
+                                      (g.__name__, seed, attempt, ', spin %d' % spin if spin else '')))
+            if info['step_check'] == 'exact':
+                break
         for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
-        info.update(cadtrace.save(d, base, tr, part_t, dom_t, 'gen_random.%s, seed %d, attempt %d' %
-                                  (g.__name__, seed, attempt)))
         info.update(type=t, type_name=TYPES[t], generator=name, seed=seed, volume=part.Volume(),
                     domain_volume=dom.Volume(), solids=ns)
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        return d, 'ok' if info['cad_check'] == 'exact' else 'ok, CAD script differs: ' + info['cad_check']
+        return d, status(info)
     except Exception as e:
         return d, 'FAIL ' + repr(e)[:160]
+    finally:
+        exact_models.SPIN = 0
+
+
+def status(info):
+    """The line printed for a finished case."""
+    s = 'ok' if info['cad_check'] == 'exact' else 'ok, CAD script differs: ' + info['cad_check']
+    if info['step_check'] != 'exact':
+        s += '; STEP read back differs: ' + info['step_check']
+    elif info.get('spin'):
+        s += ' (spin %d)' % info['spin']
+    return s
 
 
 def main():

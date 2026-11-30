@@ -19,9 +19,30 @@ TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisy
 L, W, H = 120.0, 40.0, 20.0                     # cantilever-like box domain
 
 
+SPIN = 0     # turns spheres, tori and rod profiles about their own axes; the shape is the same, only the seam
+             # moves (a generator retries with SPIN 1, 2, 3 when the STEP file does not read back as written)
+
+
 def sphere(r):
     """A whole sphere (cq.Solid.makeSphere's default angles give a hemisphere)."""
-    return cq.Solid.makeSphere(r, angleDegrees1=-90, angleDegrees2=90)
+    s = cq.Solid.makeSphere(r, angleDegrees1=-90, angleDegrees2=90)
+    return s.rotate(cq.Vector(), cq.Vector(1, 2, 3), 47.0 * SPIN) if SPIN else s
+
+
+def torus(R, r):
+    """A torus about z through the origin. With SPIN, as its outer and inner halves (split along the minor
+    circle) fused, turned about z: OCC reads back a fused whole torus face with holes as an invalid solid."""
+    if not SPIN:
+        return cq.Solid.makeTorus(R, r)
+    s = cq.Solid.makeTorus(R, r, angleDegrees1=-90, angleDegrees2=90).fuse(
+        cq.Solid.makeTorus(R, r, angleDegrees1=90, angleDegrees2=270))
+    return s.rotate(cq.Vector(), cq.Vector(0, 0, 1), 37.0 * SPIN)
+
+
+def circle(r, c, n):
+    """A circular rod profile of radius r centred at c, normal n."""
+    w = cq.Wire.makeCircle(r, c, n)
+    return w.rotate(c, c + n, 53.0 * SPIN) if SPIN else w
 
 
 def box(l, w, h, x=0, y=0, z=0):
@@ -115,7 +136,8 @@ def m_plates():
 
 def rod(a, b, r):
     a, b = cq.Vector(*a), cq.Vector(*b)
-    return cq.Solid.makeCylinder(r, (b - a).Length, a, b - a)
+    s = cq.Solid.makeCylinder(r, (b - a).Length, a, b - a)
+    return s.rotate(a, b, 61.0 * SPIN) if SPIN else s
 
 
 def m_frame():
@@ -140,10 +162,10 @@ def m_curved():
             .rotate(cq.Vector(), cq.Vector(0, 0, 1), 90 * k).translate(cq.Vector(0, 0, r))
         e0 = hx.startPoint()
         t0 = hx.tangentAt(0)
-        prof = cq.Wire.makeCircle(r, e0, t0)
+        prof = circle(r, e0, t0)
         parts.append(cq.Solid.sweep(prof, [], hx, isFrenet=True))
     for z in (r, h - r):
-        parts.append(cq.Solid.makeTorus(R, r).translate(cq.Vector(0, 0, z)))
+        parts.append(torus(R, r).translate(cq.Vector(0, 0, z)))
     s = parts[0]
     for p in parts[1:]:                         # one at a time (a single n-ary fuse dropped a ring)
         s = s.fuse(p).clean()
@@ -318,27 +340,35 @@ MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield
 
 
 def main():
+    global SPIN
     import cadtrace
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
     for n, name, f in MODELS:
         d = os.path.join(out, '%02d_%s' % (n, name))
         os.makedirs(d, exist_ok=True)
-        with cadtrace.Tracing(f, sys.modules[__name__]) as tr:
-            dom_t, part_t, info = f()
-        dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
-        dom = dom.val() if isinstance(dom, cq.Workplane) else dom
-        part = part.val() if isinstance(part, cq.Workplane) else part
-        assert part.isValid(), name
+        for SPIN in range(4):                                  # the STEP file must read back as written
+            with cadtrace.Tracing(f, sys.modules[__name__]) as tr:
+                dom_t, part_t, info = f()
+            dom, part = cadtrace.unwrap(dom_t), cadtrace.unwrap(part_t)
+            dom = dom.val() if isinstance(dom, cq.Workplane) else dom
+            part = part.val() if isinstance(part, cq.Workplane) else part
+            assert part.isValid(), name
+            info.update(spin=SPIN)
+            info.update(cadtrace.save(d, name, tr, part_t, dom_t, 'exact_models (%02d %s)%s' % (
+                n, name, ', spin %d' % SPIN if SPIN else '')))
+            if info['step_check'] == 'exact':
+                break
+        SPIN = 0
         cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
                             angularTolerance=0.1)
         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
                             angularTolerance=0.1)
-        info.update(cadtrace.save(d, name, tr, part_t, dom_t, 'exact_models (%02d %s)' % (n, name)))
         info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
                     solids=len(part.Solids()))
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        print('%2d %-13s volume %9.0f of %9.0f (%.2f), %d solid(s), CAD script %s' % (
-            n, name, part.Volume(), dom.Volume(), part.Volume() / dom.Volume(), len(part.Solids()), info['cad_check']))
+        print('%2d %-13s volume %9.0f of %9.0f (%.2f), %d solid(s), CAD script %s, STEP %s' % (
+            n, name, part.Volume(), dom.Volume(), part.Volume() / dom.Volume(), len(part.Solids()), info['cad_check'],
+            info['step_check']))
 
 
 if __name__ == '__main__':

@@ -3,9 +3,12 @@
 For each case folder below ROOT (a truth.json with cad_script), in a worker process that imports only CadQuery,
 NumPy and trimesh (never the generators), with fresh globals for each script:
 
-  1. script  <id>_cad.py runs and defines `part` and `envelope`, each one valid solid;
-  2. step    <id>.step against the script's part: volume of the symmetric difference (part - step, step - part)
-             at most XOR_TOL of the part's volume;
+  1. script  <id>_cad.py runs and defines `part` and `envelope`, valid, with the solids truth.json gives (envelope: one);
+  2. step    <id>.step read back has the part's number of solids, is valid, and has the volume and the sorted
+             face areas of the script's part, integrated to 1e-9, to STEP_TOL (volume: of the volume; each
+             face: of the total area).
+             A boolean comparison (volume of part - step and step - part) is not used: OCC booleans of two
+             copies of the same curved faces often fail and return an input unchanged;
   3. stl     <id>_design.stl against the script's part tessellated as the STL was written (linear tolerance
              0.02 mm, angular 0.1 rad): points sampled on each mesh (N_SAMPLE) lie within STL_TOL of the other,
              both ways (the facets of either may lie up to the export's chord error from the true surface);
@@ -19,13 +22,23 @@ Usage (from to/testbed/):  python verify_cad.py [ROOT] [--jobs N] [--redo]     (
 import argparse, glob, json, os, sys, time, traceback
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated')
-XOR_TOL = 1e-6          # symmetric difference / part volume
+STEP_TOL = 1e-6         # relative volume and face-area difference, STEP read back against the script's part
 STL_TOL = 0.01          # mm: distance between the design STL and the script's part, same tessellation
 N_SAMPLE = 3000         # points sampled on each surface
 
 
 def solid(x, cq):
     return x.val() if isinstance(x, cq.Workplane) else x
+
+
+def props(shape):
+    from OCP.GProp import GProp_GProps
+    from OCP.BRepGProp import BRepGProp
+    g = GProp_GProps(); BRepGProp.VolumeProperties_s(shape.wrapped, g, 1e-9, True)
+    areas = []
+    for f in shape.Faces():
+        h = GProp_GProps(); BRepGProp.SurfaceProperties_s(f.wrapped, h, 1e-9); areas.append(h.Mass())
+    return g.Mass(), sorted(areas)
 
 
 def mesh_of(shape, tol=0.02, ang=0.1):        # the settings the generators export the STLs with
@@ -45,15 +58,19 @@ def one(case):
         # 1. the script, with fresh globals
         ns = runpy.run_path(os.path.join(case, tr['cad_script']), run_name='verify_cad')
         part, env = solid(ns['part'], cq), solid(ns['envelope'], cq)
-        for name, s in (('part', part), ('envelope', env)):
-            if not s.isValid() or len(s.Solids()) != 1:
+        for name, s, k in (('part', part, tr.get('solids', 1)), ('envelope', env, 1)):
+            if not s.isValid() or len(s.Solids()) != k:
                 raise ValueError('script %s: valid %s, %d solids' % (name, s.isValid(), len(s.Solids())))
         V = part.Volume()
         out.update(script=True, volume=V)
         # 2. the STEP file
-        step = solid(cq.importers.importStep(os.path.join(case, tr['step'])), cq)
-        xor = part.cut(step).Volume() + step.cut(part).Volume()
-        out.update(step_xor=xor / V, step=xor <= XOR_TOL * V)
+        step = cq.importers.importStep(os.path.join(case, tr['step'])).val()
+        n = len(step.Solids())
+        (vp, ap), (vs, as_) = props(part), props(step)
+        dv = abs(vp - vs) / vp
+        da = max(abs(a - b) for a, b in zip(ap, as_)) / sum(ap) if len(ap) == len(as_) else 1.0
+        out.update(step_valid=bool(step.isValid()), step_solids=n, step_dv=dv, step_da=da,
+                   step=bool(n == len(part.Solids()) and step.isValid() and max(dv, da) <= STEP_TOL))
         # 3. the STL files
         stl = trimesh.load(os.path.join(case, base + '_design.stl'), force='mesh')
         pm = mesh_of(part)
@@ -74,23 +91,33 @@ def one(case):
     return out
 
 
+def stepd(r):
+    return max(r.get('step_dv', 1.0), r.get('step_da', 1.0))
+
+
+def step_text(r):
+    return '%s, %d solid(s), volume %.1e, faces %.1e' % ('valid' if r.get('step_valid') else 'INVALID',
+                                                         r.get('step_solids', 0), r.get('step_dv', -1),
+                                                         r.get('step_da', -1))
+
+
 def report(root, rows):
     bad = [r for r in rows if not r['ok']]
     L = ['CAD verification of %d cases below %s' % (len(rows), os.path.abspath(root)),
-         'script runs: %d, STEP matches (xor <= %g): %d, STL matches (<= %g mm): %d, all three: %d' % (
-             sum(1 for r in rows if r.get('script')), XOR_TOL, sum(1 for r in rows if r.get('step')), STL_TOL,
-             sum(1 for r in rows if r.get('stl')), len(rows) - len(bad))]
+         'script runs: %d, STEP matches (valid, volume and face areas to %g): %d, STL matches (<= %g mm): %d, '
+         'all three: %d' % (sum(1 for r in rows if r.get('script')), STEP_TOL, sum(1 for r in rows if r.get('step')),
+                            STL_TOL, sum(1 for r in rows if r.get('stl')), len(rows) - len(bad))]
     ok = [r for r in rows if r['ok']]
     if ok:
-        L.append('largest STEP xor %.2e (%s), largest STL distance %.4f mm (%s)' % (
-            max(r['step_xor'] for r in ok), os.path.relpath(max(ok, key=lambda r: r['step_xor'])['case'], root),
+        L.append('largest STEP difference %.2e (%s), largest STL distance %.4f mm (%s)' % (
+            max(stepd(r) for r in ok), os.path.relpath(max(ok, key=stepd)['case'], root),
             max(r['stl_dist'] for r in ok), os.path.relpath(max(ok, key=lambda r: r['stl_dist'])['case'], root)))
     L.append('')
     L.append('failures:' if bad else 'no failures')
     for r in sorted(bad, key=lambda r: r['case']):
         L.append('  %-40s %s' % (os.path.relpath(r['case'], root), r.get('error') or
-                 'step xor %.2e, stl %.4f mm, envelope %.4f mm' % (r.get('step_xor', -1), r.get('stl_dist', -1),
-                                                                 r.get('envelope_dist', -1))))
+                 'step %s, stl %.4f mm, envelope %.4f mm' % (step_text(r), r.get('stl_dist', -1),
+                                                            r.get('envelope_dist', -1))))
     text = '\n'.join(L) + '\n'
     open(os.path.join(root, 'verify_report.txt'), 'w').write(text)
     print(text)
@@ -116,8 +143,8 @@ def main():
             f.write(json.dumps(out) + '\n'); f.flush()
             rows.append(out)
             print('%-45s %s' % (os.path.relpath(out['case'], a.root), 'ok' if out['ok'] else
-                                'FAIL ' + (out.get('error') or 'step xor %.2e, stl %.4f mm' % (
-                                    out.get('step_xor', -1), out.get('stl_dist', -1)))), flush=True)
+                                'FAIL ' + (out.get('error') or 'step %s, stl %.4f mm' % (
+                                    step_text(out), out.get('stl_dist', -1)))), flush=True)
             if i % 50 == 0 or i == len(cases):
                 print('---- %d/%d verified, %d failed so far' % (i, len(cases), sum(1 for r in rows if not r['ok'])),
                       flush=True)

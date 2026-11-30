@@ -265,10 +265,48 @@ def check(script, originals, tol=1e-6):
     return bad
 
 
+def step_check(path, shape, tol=1e-6):
+    """Read the STEP file back and compare it with the shape it was written from: as many solids, valid, volume and
+    the sorted face areas (each to tol of the total area), integrated to 1e-9. Returns '' (they agree) or the
+    differences. OCC's STEP reader can rebuild a face whose trimming wire crosses the seam of a sphere or torus
+    on the wrong side of that wire; the solid then has the wrong volume or is invalid."""
+    from OCP.GProp import GProp_GProps
+    from OCP.BRepGProp import BRepGProp
+
+    def vol(x):
+        g = GProp_GProps(); BRepGProp.VolumeProperties_s(x.wrapped, g, 1e-9, True); return g.Mass()
+
+    def areas(x):
+        out = []
+        for f in x.Faces():
+            g = GProp_GProps(); BRepGProp.SurfaceProperties_s(f.wrapped, g, 1e-9); out.append(g.Mass())
+        return sorted(out)
+    try:
+        r = cadquery.importers.importStep(path)
+    except Exception as e:
+        return 'STEP not read: %r' % e
+    bad = []
+    r = r.val()
+    if len(r.Solids()) != len(shape.Solids()):
+        bad.append('%d solids read, %d written' % (len(r.Solids()), len(shape.Solids())))
+    if not r.isValid():
+        bad.append('invalid solid read')
+    vp, vr = vol(shape), vol(r)
+    if abs(vp - vr) > tol * vp:
+        bad.append('volume %.9g != %.9g' % (vr, vp))
+    ap, ar = areas(shape), areas(r)
+    if len(ap) != len(ar):
+        bad.append('%d faces read, %d written' % (len(ar), len(ap)))
+    elif max(abs(a - b) for a, b in zip(ap, ar)) > tol * sum(ap):
+        bad.append('face areas differ by up to %.3g' % max(abs(a - b) for a, b in zip(ap, ar)))
+    return '; '.join(bad)
+
+
 def save(d, base, tr, part, envelope, source):
     """Write d/base.step (the design) and d/base_cad.py (a script that rebuilds the design as `part` and the
     envelope as `envelope`), run the script and compare its solids with the originals. Returns the truth.json
-    entries: the file names and 'cad_check': 'exact' or the mismatches."""
+    entries: the file names, 'cad_check' ('exact' or the mismatches between script and originals) and
+    'step_check' ('exact' or the differences between the STEP file read back and the design)."""
     import os
     header = ('"""%s: the design (part) and its envelope, rebuilt by the CadQuery calls of %s.\n\n'
               'Run as a script to write %s.step, or give the output path."""' % (base, source, base))
@@ -282,4 +320,6 @@ def save(d, base, tr, part, envelope, source):
     e = e.val() if isinstance(e, cadquery.Workplane) else e
     cadquery.exporters.export(cadquery.Workplane().add(p), os.path.join(d, base + '.step'))
     bad = check(s, {'part': p, 'envelope': e})
-    return dict(step=base + '.step', cad_script=base + '_cad.py', cad_check='exact' if not bad else '; '.join(bad))
+    sb = step_check(os.path.join(d, base + '.step'), p)
+    return dict(step=base + '.step', cad_script=base + '_cad.py', cad_check='exact' if not bad else '; '.join(bad),
+                step_check=sb or 'exact')

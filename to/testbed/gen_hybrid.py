@@ -292,23 +292,30 @@ def make(job):
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
     try:
-        with cadtrace.Tracing(fn, build, sys.modules[__name__], gen_random, exact_models) as tr:
-            s_t, share, attempt, members = build(name, fn, kinds, seed)
-            bb = s_t.BoundingBox()
-            dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
-        s, dom = wp(cadtrace.unwrap(s_t)), wp(cadtrace.unwrap(dom_t))
         os.makedirs(d, exist_ok=True)
+        for spin in range(4):                                  # the STEP file must read back as written
+            exact_models.SPIN = spin
+            with cadtrace.Tracing(fn, build, sys.modules[__name__], gen_random, exact_models) as tr:
+                s_t, share, attempt, members = build(name, fn, kinds, seed)
+                bb = s_t.BoundingBox()
+                dom_t = box(bb.xlen + 2, bb.ylen + 2, bb.zlen + 2, bb.xmin - 1, bb.ymin - 1, bb.zmin - 1)
+            s, dom = wp(cadtrace.unwrap(s_t)), wp(cadtrace.unwrap(dom_t))
+            info = dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
+                        attempt=attempt, spin=spin, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
+                        members=members, volume=s.Volume())
+            info.update(cadtrace.save(d, base, tr, s_t, dom_t, 'gen_hybrid.%s, seed %d, attempt %d%s' % (
+                name, seed, attempt, ', spin %d' % spin if spin else '')))
+            if info['step_check'] == 'exact':
+                break
         for o, f in ((dom, '_envelope.stl'), (s, '_design.stl')):
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
-        info = dict(type=11, type_name='hybrid', generator='hyb_' + name, template=name, seed=seed,
-                    attempt=attempt, kinds=kinds, shares={k: round(v, 3) for k, v in share.items()},
-                    members=members, volume=s.Volume())
-        info.update(cadtrace.save(d, base, tr, s_t, dom_t, 'gen_hybrid.%s, seed %d, attempt %d' % (name, seed, attempt)))
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
-        return d, 'ok' if info['cad_check'] == 'exact' else 'ok, CAD script differs: ' + info['cad_check']
+        return d, gen_random.status(info)
     except Exception as e:
         return d, 'FAIL ' + repr(e)[:160]
+    finally:
+        exact_models.SPIN = 0
 
 
 def main():

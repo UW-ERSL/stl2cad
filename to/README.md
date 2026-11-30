@@ -240,15 +240,22 @@ the envelope (`envelope`); run it to write the STEP. `testbed/cadtrace.py` write
 records every CadQuery call (sketch, extrude, revolve, loft, sweep, union, cut) with its numeric parameters, keeps
 the calls the outputs depend on (rejected draws and overlap checks drop out), then runs the script and compares
 volume, area, exact bounding box and centre of mass with the generator's solids; `truth.json` records `cad_check:
-exact` when all agree to 1e-6. The script follows the generator's construction, not a designer's feature tree.
+exact` when all agree to 1e-6. It also reads `<id>.step` back and compares volume and sorted face areas (to 1e-6,
+integrated to 1e-9) and validity: `step_check: exact` when they agree. OCC's STEP reader can rebuild a sphere or
+torus face whose trimming wire crosses the face's seam on the wrong side of that wire (the solid read back has the
+wrong volume or is invalid). The generators then rebuild the case with `exact_models.SPIN` 1 to 3, which turns
+spheres, cylinders and rod profiles about their own axes and builds tori as two fused halves; the shape is the
+same, the seams move, and the script records the turns (`spin` in `truth.json`). The script follows the
+generator's construction, not a designer's feature tree.
 Old file names (`*_domain.stl`, `*_finalIsoBinary.stl`) and flat test sets are still read.
 
 `testbed/verify_cad.py [ROOT]` checks the files of every case independently of the generators, in workers that import
 only CadQuery, NumPy and trimesh: the script runs with fresh globals and gives one valid solid for `part` and for
-`envelope`; the symmetric difference between the script's part and `<id>.step` is at most 1e-6 of its volume; and
+`envelope`; `<id>.step` read back is valid, with the part's number of solids, and its volume and sorted face areas match the script's part to
+1e-6 (a boolean comparison is not used: OCC booleans between two copies of the same curved faces often return an
+input unchanged); and
 `<id>_design.stl` and `<id>_envelope.stl` match the script's solids tessellated as they were exported (0.02 mm,
-0.1 rad) to 0.01 mm. It writes `verify_results.jsonl` (resumable) and `verify_report.txt` in ROOT. On samples: 21
-regression models and 48 hybrids pass, symmetric difference 0, about 6 s per case (17 s at most).
+0.1 rad) to 0.01 mm. It writes `verify_results.jsonl` (resumable) and `verify_report.txt` in ROOT.
 
 ### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
 
