@@ -90,6 +90,8 @@ def one(job):
            '--mode', 'exact', '--name', base, '-o', res]
     try:
         os.makedirs(res, exist_ok=True)
+        for g in glob.glob(os.path.join(res, base + '_*')):   # files of an earlier run would be read as this one's
+            os.remove(g)
         with open(os.path.join(res, base + '_stl2cad.log'), 'w') as f:
             rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=REPO).returncode
         out['rc'] = rc
@@ -110,7 +112,7 @@ def one(job):
 
 
 def verdict(r):
-    if r.get('rejected') and 'd_volume' not in r:
+    if r.get('rejected'):
         return 'rejected'
     if 'd_volume' not in r:
         return 'failed'

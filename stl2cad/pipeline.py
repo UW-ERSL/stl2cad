@@ -211,6 +211,10 @@ def save(res, path, o, log=print, out_dir=None):
     stem = base + f"_{res.mode}"
     files = []
     if res.extras.get("rejected") and not o.keep_rejected:
+        for ext in (".step", ".stl", ".py"):     # a model written by an earlier run would read as this one's
+            for g in (stem + ext, base + "_solidworks" + ext):
+                if os.path.exists(os.path.join(out_dir, g)):
+                    os.remove(os.path.join(out_dir, g))
         f = os.path.join(out_dir, stem + "_report.txt")
         with open(f, "w") as fh:
             fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
