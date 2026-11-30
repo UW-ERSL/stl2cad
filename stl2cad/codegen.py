@@ -964,6 +964,27 @@ def generate(res, name, tol, log=print):
                 return code, "feature", msg
         msgs.append("stacked-prism script " + msg)
         code = None
+    from . import plates as plates_
+    obl = res.extras.get("oblique")              # an oblique prism: its profile and direction are known
+    decs = [obl] if obl is not None else plates_.decompositions(res.shape, tol, log=log)
+    tried, msg = 0, ""
+    try:                                         # sheet-like parts: one extruded profile per plate
+        for dec in decs:
+            tried += 1
+            for nd in (4, 10):
+                code = plates_.plates_script(dec, name, nd)
+                ok, msg = verify(code, res.shape, tol)
+                if ok:
+                    if obl is None:              # the SolidWorks plates script takes plates normal to their profiles
+                        res.extras["plates"] = dec
+                    return code, "feature", msg
+            if tried >= 3:
+                break
+    except Exception as e:                       # a boolean failure falls through to the next form
+        msgs.append(f"plates: {e}")
+    if tried:
+        msgs.append("plates script " + msg)
+    code = None
     try:
         code = prism_script(res.shape, name, tol)
     except Exception as e:                       # a detector failure falls through to the next form

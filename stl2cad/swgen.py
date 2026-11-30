@@ -1905,19 +1905,27 @@ def build():
         tin, tout = st.get("turn_in", True), st.get("turn_out", True)
         if tin and not sw.turned_back:
             raise RuntimeError("the cuts along a second axis need the part in the STL's orientation")
-        if st["axis"] is not None and tin:
-            r = sw.turn_about(st["axis"], st["angle"], st["turned"], "Turn cut axis to z")
-            if r is None:
-                raise RuntimeError(f"{st['name']}: no turn brings the cut axis to z")
-            print(f"turned the cut axis to z " + r)
+        # one turn about a model axis, or (an oblique sketch plane) a sequence of turns, each checked by
+        # the centre of mass it brings the body to ('turned' on the way in, 'back' on the way out)
+        turns = st.get("turns")
+        if turns is None:
+            turns = [] if st["axis"] is None else [dict(axis=st["axis"], angle=st["angle"], turned=st["turned"],
+                                                        back=st["back"])]
+        if tin:
+            for t in turns:
+                r = sw.turn_about(t["axis"], t["angle"], t["turned"], "Turn cut axis to z")
+                if r is None:
+                    raise RuntimeError(f"{st['name']}: no turn brings the cut axis to z")
+                print(f"turned the cut axis to z " + r)
         sw.direct, sw.helper_ab = True, st["helper"]
         build_step(sw, st)
         sw.direct, sw.helper_ab = False, None
-        if st["axis"] is not None and tout:
-            r = sw.turn_about(st["axis"], -st["angle"], st["back"], "Turn back")
-            if r is None:
-                raise RuntimeError(f"{st['name']}: no turn brings the body back")
-            print("turned back " + r)
+        if tout:
+            for t in reversed(turns):
+                r = sw.turn_about(t["axis"], -t["angle"], t["back"], "Turn back")
+                if r is None:
+                    raise RuntimeError(f"{st['name']}: no turn brings the body back")
+                print("turned back " + r)
     for b in BLENDS:                             # fillets and chamfers, last
         if not sw.turned_back:
             raise RuntimeError("the fillets and chamfers need the part in the STL's orientation")

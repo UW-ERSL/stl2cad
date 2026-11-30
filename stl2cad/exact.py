@@ -492,6 +492,14 @@ def reconstruct(mesh, opts, spec=None, log=print):
         res = prism25.reconstruct(mesh, tol, log=log)
         if res is not None:
             return res
+        from . import oblique
+        try:
+            res = oblique.reconstruct(mesh, tol, log=log)   # a prism along a direction slanted to its caps
+        except Exception as e:                   # a construction failure: the next forms are tried
+            log(f"  oblique prism: failed ({type(e).__name__}: {str(e)[:80]})")
+            res = None
+        if res is not None:
+            return res
         from . import revolve
         res = revolve.reconstruct(mesh, tol, log=log)    # a body of revolution: one revolved profile
         if res is not None:
