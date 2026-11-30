@@ -37,6 +37,10 @@ class Options:
     wires: bool = True                 # try round wires along helices (stents, springs) first
     export_script: bool = True         # write a verified CadQuery script (exact mode)
     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
+    # acceptance (exact mode): a result farther from the STL than this is reported, not written
+    accept_distance: float = 10.0      # largest STL-to-model or model-to-STL distance, in tolerances
+    accept_volume: float = 0.01        # relative volume difference
+    keep_rejected: bool = False        # write a rejected result anyway
     grid: float = 0.0                  # mm; 0 = off
     # smooth mode
     pitch: float = 0.0                 # voxel size, mm; 0 = automatic
@@ -166,6 +170,7 @@ def run(path, o: Options, log=None, mesh=None):
         res.deviation = deviation(mesh, res.mesh)
     res.extras["input_mesh"] = mesh
     res.extras["symmetry"] = sym_report
+    res.extras["rejected"] = rejection(res, tol, o) if res.mode == "exact" else None
     res.extras["tolerance"] = tol
     used = spec if (res.mode == "smooth" or o.symmetry == "manual") else None
     lines = [f"mode: {res.mode}", f"tolerance: {tol:.4f} mm",
@@ -173,11 +178,30 @@ def run(path, o: Options, log=None, mesh=None):
              + (f" (detected: {spec.describe()})" if spec is not None and used is None else ""),
              f"solid valid: {res.valid}, faces: {len(res.shape.Faces())}",
              "deviation:", format_deviation(res.deviation), f"time: {time.time() - t0:.1f} s"]
+    if res.extras["rejected"]:
+        lines.append("REJECTED: " + res.extras["rejected"] + ("" if o.keep_rejected else
+                                                               "; no model or script is written"))
     res.report = "\n".join(lines)
     log(res.report)
     if o.out_dir:
         save(res, path, o, log)
     return res
+
+
+def rejection(res, tol, o):
+    """Why an exact result does not reproduce the STL ('' if it does): invalid solid, a distance
+    either way above accept_distance tolerances, or a volume differing by more than accept_volume."""
+    d = res.deviation
+    why = []
+    if not res.valid:
+        why.append("invalid solid")
+    far = max(d["ref_to_model"]["max"], d["model_to_ref"]["max"])
+    if far > o.accept_distance * tol:
+        why.append(f"max distance {far:.4f} mm > {o.accept_distance:g} x tolerance ({o.accept_distance * tol:.4f} mm)")
+    dv = abs(d["volume_model"] - d["volume_ref"]) / d["volume_ref"]
+    if dv > o.accept_volume:
+        why.append(f"volume differs by {100 * dv:.3f} % > {100 * o.accept_volume:g} %")
+    return "; ".join(why)
 
 
 def save(res, path, o, log=print, out_dir=None):
@@ -186,6 +210,12 @@ def save(res, path, o, log=print, out_dir=None):
     base = o.name or os.path.splitext(os.path.basename(path))[0]
     stem = base + f"_{res.mode}"
     files = []
+    if res.extras.get("rejected") and not o.keep_rejected:
+        f = os.path.join(out_dir, stem + "_report.txt")
+        with open(f, "w") as fh:
+            fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
+        log("saved: " + f)
+        return [f]
     if o.export_step:
         f = os.path.join(out_dir, stem + ".step")
         res.shape.exportStep(f)

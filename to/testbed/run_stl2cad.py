@@ -12,7 +12,8 @@ For each case folder below DIR (a truth.json with a step file), in its own proce
 A case is `exact` when volume and area agree to EXACT (relative) and box and centre to EXACT of the diagonal
 (the same B-rep), `match` when they agree to MATCH (the dimensions are recovered to about the STL's facet
 accuracy: the STL is written with 0.02 mm chord error and stl2cad snaps to clean values within its tolerance),
-`wrong` otherwise, `failed` when no STEP was written (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
+`wrong` otherwise, `rejected` when stl2cad's own acceptance check (distance and volume against the STL)
+refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
 --redo starts over); --report prints the summary by generator from the results file.
 
 Usage (from to/testbed/):  python run_stl2cad.py DIR [--jobs N] [--timeout S] [--redo] [--report]
@@ -64,6 +65,9 @@ def parse_report(text):
         s = m.group(1)
         out['script'] = 'none' if s.startswith('not written') else s.split(' script')[0]
         out['script_msg'] = s[:200]
+    m = re.search(r'^REJECTED: (.*)$', text, re.M)
+    if m:
+        out['rejected'] = m.group(1)[:200]
     m = re.search(r'^SolidWorks script: (.*)$', text, re.M)
     out['solidworks'] = bool(m and not m.group(1).startswith('not written'))
     out['solidworks_msg'] = m.group(1)[:200] if m else 'no feature sequence'
@@ -101,6 +105,8 @@ def one(job):
 
 
 def verdict(r):
+    if r.get('rejected') and 'd_volume' not in r:
+        return 'rejected'
     if 'd_volume' not in r:
         return 'failed'
     d = max(r['d_' + k] for k in ('volume', 'area', 'bbox', 'centre'))
@@ -113,18 +119,19 @@ def report(rows, path=None):
     by = defaultdict(list)
     for r in rows:
         by[r['generator']].append(r)
-    L = ['%-18s %4s %6s %6s %6s %6s   %-28s %4s' % ('generator', 'n', 'exact', 'match', 'wrong', 'failed',
-                                                    'CadQuery script', 'SW')]
+    L = ['%-18s %4s %6s %6s %6s %8s %6s   %-28s %4s' % ('generator', 'n', 'exact', 'match', 'wrong', 'rejected',
+                                                        'failed', 'CadQuery script', 'SW')]
     for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
         rs = by[g]
         c = Counter(r['result'] for r in rs)
         k = Counter(r.get('script', 'none') for r in rs)
-        L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % (
-            g, len(rs), c['exact'], c['match'], c['wrong'], c['failed'],
+        L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d' % (
+            g, len(rs), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'],
             ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks'))))
     c = Counter(r['result'] for r in rows)
-    L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
-                                                       c['failed'], '', sum(1 for r in rows if r.get('solidworks'))))
+    L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
+                                                           c['rejected'], c['failed'], '',
+                                                           sum(1 for r in rows if r.get('solidworks'))))
     L.append('exact: volume, area to %g, box and centre to %g of the diagonal; match: to %g' % (EXACT, EXACT, MATCH))
     text = '\n'.join(L) + '\n'
     if path:
