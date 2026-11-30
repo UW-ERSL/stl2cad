@@ -1,0 +1,57 @@
+From b183abbeaae334506259b78d2c9e7bd4dcb862e3 Mon Sep 17 00:00:00 2001
+From: Claude <claude@local>
+Date: Mon, 30 Nov 2026 17:05:51 -0600
+Subject: [PATCH] Rejected results: remove the model files of an earlier run
+
+stl2cad left the STEP, STL and scripts of an earlier run in place when it rejected a
+result, and run_stl2cad.py compared that old STEP with the truth (rejected cases were
+counted as wrong). pipeline.save removes them; run_stl2cad.py clears the case's
+results before each run and counts a report that says REJECTED as rejected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ stl2cad/pipeline.py       | 4 ++++
+ to/testbed/run_stl2cad.py | 4 +++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/stl2cad/pipeline.py b/stl2cad/pipeline.py
+index f605c2b..7d099b8 100644
+--- a/stl2cad/pipeline.py
++++ b/stl2cad/pipeline.py
+@@ -211,6 +211,10 @@ def save(res, path, o, log=print, out_dir=None):
+     stem = base + f"_{res.mode}"
+     files = []
+     if res.extras.get("rejected") and not o.keep_rejected:
++        for ext in (".step", ".stl", ".py"):     # a model written by an earlier run would read as this one's
++            for g in (stem + ext, base + "_solidworks" + ext):
++                if os.path.exists(os.path.join(out_dir, g)):
++                    os.remove(os.path.join(out_dir, g))
+         f = os.path.join(out_dir, stem + "_report.txt")
+         with open(f, "w") as fh:
+             fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
+diff --git a/to/testbed/run_stl2cad.py b/to/testbed/run_stl2cad.py
+index fae87aa..5e28c8a 100644
+--- a/to/testbed/run_stl2cad.py
++++ b/to/testbed/run_stl2cad.py
+@@ -90,6 +90,8 @@ def one(job):
+            '--mode', 'exact', '--name', base, '-o', res]
+     try:
+         os.makedirs(res, exist_ok=True)
++        for g in glob.glob(os.path.join(res, base + '_*')):   # files of an earlier run would be read as this one's
++            os.remove(g)
+         with open(os.path.join(res, base + '_stl2cad.log'), 'w') as f:
+             rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=REPO).returncode
+         out['rc'] = rc
+@@ -110,7 +112,7 @@ def one(job):
+ 
+ 
+ def verdict(r):
+-    if r.get('rejected') and 'd_volume' not in r:
++    if r.get('rejected'):
+         return 'rejected'
+     if 'd_volume' not in r:
+         return 'failed'
+-- 
+2.43.0
+

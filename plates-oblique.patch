@@ -1,0 +1,1276 @@
+From 4b6152021034c020aa71b6f0dbfc49cdf431c0c2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 12:30:21 -0600
+Subject: [PATCH 1/3] stl2cad: reject an exact result that does not reproduce
+ the STL
+
+An exact result farther from the STL than accept_distance (10) tolerances either way, with a volume differing by
+more than accept_volume (1 %), or invalid, is reported as REJECTED and no STEP, STL or script is written
+(--keep-rejected writes it anyway). The generated extrude_020 (a tilted extrude) was written with +95 % volume.
+run_stl2cad.py counts these as 'rejected'.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ stl2cad/cli.py            |  8 +++++++-
+ stl2cad/pipeline.py       | 30 ++++++++++++++++++++++++++++++
+ to/testbed/run_stl2cad.py | 21 ++++++++++++++-------
+ 3 files changed, 51 insertions(+), 8 deletions(-)
+
+diff --git a/stl2cad/cli.py b/stl2cad/cli.py
+index f14ec29..e0a8ea3 100644
+--- a/stl2cad/cli.py
++++ b/stl2cad/cli.py
+@@ -39,6 +39,11 @@ def main(argv=None):
+     ap.add_argument("--drop-free-ends", action="store_true")
+     ap.add_argument("--clip", default=o.clip, choices=["none", "thin", "all"])
+     ap.add_argument("--no-stl", action="store_true")
++    ap.add_argument("--accept-distance", type=float, default=o.accept_distance,
++                    help="exact: reject a result farther from the STL than this many tolerances")
++    ap.add_argument("--accept-volume", type=float, default=o.accept_volume,
++                    help="exact: reject a result whose volume differs by more than this fraction")
++    ap.add_argument("--keep-rejected", action="store_true", help="exact: write a rejected result anyway")
+     a = ap.parse_args(argv)
+     o = Options(units=a.units, mode=a.mode, tolerance=a.tol, symmetry=a.symmetry,
+                 mirror_x="x" in a.mirror, mirror_y="y" in a.mirror, mirror_z="z" in a.mirror,
+@@ -47,7 +52,8 @@ def main(argv=None):
+                 allow_extrusion=not a.no_extrusion, snap_directions_deg=a.snap_deg,
+                 snap_angle_step_deg=a.angle_step, tangency=not a.no_tangency, fillets=not a.no_fillets, prism25=not a.no_prism, export_script=not a.no_script, export_solidworks=not a.no_solidworks, grid=a.grid,
+                 pitch=a.pitch, blur=a.blur, prune=a.prune, min_copy_frac=a.min_copy_frac, holes=not a.no_holes,
+-                keep_free_ends=not a.drop_free_ends, clip=a.clip, out_dir=a.out_dir, name=a.name, export_stl=not a.no_stl)
++                keep_free_ends=not a.drop_free_ends, clip=a.clip, out_dir=a.out_dir, name=a.name, export_stl=not a.no_stl,
++                accept_distance=a.accept_distance, accept_volume=a.accept_volume, keep_rejected=a.keep_rejected)
+     if (a.mirror or a.cyclic > 1) and a.symmetry == "auto":
+         o.symmetry = "manual"
+     run(a.stl, o)
+diff --git a/stl2cad/pipeline.py b/stl2cad/pipeline.py
+index fe4f19c..e483eb2 100644
+--- a/stl2cad/pipeline.py
++++ b/stl2cad/pipeline.py
+@@ -37,6 +37,10 @@ class Options:
+     wires: bool = True                 # try round wires along helices (stents, springs) first
+     export_script: bool = True         # write a verified CadQuery script (exact mode)
+     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
++    # acceptance (exact mode): a result farther from the STL than this is reported, not written
++    accept_distance: float = 10.0      # largest STL-to-model or model-to-STL distance, in tolerances
++    accept_volume: float = 0.01        # relative volume difference
++    keep_rejected: bool = False        # write a rejected result anyway
+     grid: float = 0.0                  # mm; 0 = off
+     # smooth mode
+     pitch: float = 0.0                 # voxel size, mm; 0 = automatic
+@@ -166,6 +170,7 @@ def run(path, o: Options, log=None, mesh=None):
+         res.deviation = deviation(mesh, res.mesh)
+     res.extras["input_mesh"] = mesh
+     res.extras["symmetry"] = sym_report
++    res.extras["rejected"] = rejection(res, tol, o) if res.mode == "exact" else None
+     res.extras["tolerance"] = tol
+     used = spec if (res.mode == "smooth" or o.symmetry == "manual") else None
+     lines = [f"mode: {res.mode}", f"tolerance: {tol:.4f} mm",
+@@ -173,6 +178,9 @@ def run(path, o: Options, log=None, mesh=None):
+              + (f" (detected: {spec.describe()})" if spec is not None and used is None else ""),
+              f"solid valid: {res.valid}, faces: {len(res.shape.Faces())}",
+              "deviation:", format_deviation(res.deviation), f"time: {time.time() - t0:.1f} s"]
++    if res.extras["rejected"]:
++        lines.append("REJECTED: " + res.extras["rejected"] + ("" if o.keep_rejected else
++                                                               "; no model or script is written"))
+     res.report = "\n".join(lines)
+     log(res.report)
+     if o.out_dir:
+@@ -180,12 +188,34 @@ def run(path, o: Options, log=None, mesh=None):
+     return res
+ 
+ 
++def rejection(res, tol, o):
++    """Why an exact result does not reproduce the STL ('' if it does): invalid solid, a distance
++    either way above accept_distance tolerances, or a volume differing by more than accept_volume."""
++    d = res.deviation
++    why = []
++    if not res.valid:
++        why.append("invalid solid")
++    far = max(d["ref_to_model"]["max"], d["model_to_ref"]["max"])
++    if far > o.accept_distance * tol:
++        why.append(f"max distance {far:.4f} mm > {o.accept_distance:g} x tolerance ({o.accept_distance * tol:.4f} mm)")
++    dv = abs(d["volume_model"] - d["volume_ref"]) / d["volume_ref"]
++    if dv > o.accept_volume:
++        why.append(f"volume differs by {100 * dv:.3f} % > {100 * o.accept_volume:g} %")
++    return "; ".join(why)
++
++
+ def save(res, path, o, log=print, out_dir=None):
+     out_dir = out_dir or o.out_dir
+     os.makedirs(out_dir, exist_ok=True)
+     base = o.name or os.path.splitext(os.path.basename(path))[0]
+     stem = base + f"_{res.mode}"
+     files = []
++    if res.extras.get("rejected") and not o.keep_rejected:
++        f = os.path.join(out_dir, stem + "_report.txt")
++        with open(f, "w") as fh:
++            fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
++        log("saved: " + f)
++        return [f]
+     if o.export_step:
+         f = os.path.join(out_dir, stem + ".step")
+         res.shape.exportStep(f)
+diff --git a/to/testbed/run_stl2cad.py b/to/testbed/run_stl2cad.py
+index 4b3632f..d3b0020 100644
+--- a/to/testbed/run_stl2cad.py
++++ b/to/testbed/run_stl2cad.py
+@@ -12,7 +12,8 @@ For each case folder below DIR (a truth.json with a step file), in its own proce
+ A case is `exact` when volume and area agree to EXACT (relative) and box and centre to EXACT of the diagonal
+ (the same B-rep), `match` when they agree to MATCH (the dimensions are recovered to about the STL's facet
+ accuracy: the STL is written with 0.02 mm chord error and stl2cad snaps to clean values within its tolerance),
+-`wrong` otherwise, `failed` when no STEP was written (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
++`wrong` otherwise, `rejected` when stl2cad's own acceptance check (distance and volume against the STL)
++refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to DIR/stl2cad_results.jsonl (an interrupted run resumes;
+ --redo starts over); --report prints the summary by generator from the results file.
+ 
+ Usage (from to/testbed/):  python run_stl2cad.py DIR [--jobs N] [--timeout S] [--redo] [--report]
+@@ -64,6 +65,9 @@ def parse_report(text):
+         s = m.group(1)
+         out['script'] = 'none' if s.startswith('not written') else s.split(' script')[0]
+         out['script_msg'] = s[:200]
++    m = re.search(r'^REJECTED: (.*)$', text, re.M)
++    if m:
++        out['rejected'] = m.group(1)[:200]
+     m = re.search(r'^SolidWorks script: (.*)$', text, re.M)
+     out['solidworks'] = bool(m and not m.group(1).startswith('not written'))
+     out['solidworks_msg'] = m.group(1)[:200] if m else 'no feature sequence'
+@@ -101,6 +105,8 @@ def one(job):
+ 
+ 
+ def verdict(r):
++    if r.get('rejected') and 'd_volume' not in r:
++        return 'rejected'
+     if 'd_volume' not in r:
+         return 'failed'
+     d = max(r['d_' + k] for k in ('volume', 'area', 'bbox', 'centre'))
+@@ -113,18 +119,19 @@ def report(rows, path=None):
+     by = defaultdict(list)
+     for r in rows:
+         by[r['generator']].append(r)
+-    L = ['%-18s %4s %6s %6s %6s %6s   %-28s %4s' % ('generator', 'n', 'exact', 'match', 'wrong', 'failed',
+-                                                    'CadQuery script', 'SW')]
++    L = ['%-18s %4s %6s %6s %6s %8s %6s   %-28s %4s' % ('generator', 'n', 'exact', 'match', 'wrong', 'rejected',
++                                                        'failed', 'CadQuery script', 'SW')]
+     for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
+         rs = by[g]
+         c = Counter(r['result'] for r in rs)
+         k = Counter(r.get('script', 'none') for r in rs)
+-        L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % (
+-            g, len(rs), c['exact'], c['match'], c['wrong'], c['failed'],
++        L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d' % (
++            g, len(rs), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'],
+             ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks'))))
+     c = Counter(r['result'] for r in rows)
+-    L.append('%-18s %4d %6d %6d %6d %6d   %-28s %4d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
+-                                                       c['failed'], '', sum(1 for r in rows if r.get('solidworks'))))
++    L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
++                                                           c['rejected'], c['failed'], '',
++                                                           sum(1 for r in rows if r.get('solidworks'))))
+     L.append('exact: volume, area to %g, box and centre to %g of the diagonal; match: to %g' % (EXACT, EXACT, MATCH))
+     text = '\n'.join(L) + '\n'
+     if path:
+-- 
+2.43.0
+
+
+From dbb4117353ca9574fc81d258101dea4a80f4f545 Mon Sep 17 00:00:00 2001
+From: Claude <claude@local>
+Date: Mon, 30 Nov 2026 14:19:53 -0600
+Subject: [PATCH 2/3] stl2cad: narrow flat faces as planes; skip snapping when
+ the unsnapped fit is closer
+
+segment: a leftover region below the RANSAC area threshold that is flat (all its facets
+within 1 degree of one plane, vertices within tol) becomes a plane, not facets. A
+1.5 mm wide face of a plates part was left as facets and the model missed it by 2.4 mm.
+
+prism25: when the snapped fit is farther than 0.2 tol from the mesh, the fit without
+snapping is also built and kept if the mesh is within half that distance of it. Parts
+not drawn to clean values (the generated sandwich and stepped parts) were moved by up
+to tol, a volume error of 0.1 to 0.2 %.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ stl2cad/prism25.py | 12 +++++++++++-
+ stl2cad/segment.py |  9 ++++++++-
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/stl2cad/prism25.py b/stl2cad/prism25.py
+index bd65a40..eb52317 100644
+--- a/stl2cad/prism25.py
++++ b/stl2cad/prism25.py
+@@ -13,6 +13,7 @@ import numpy as np
+ from .core import Result
+ 
+ AX = "xyz"
++SNAP_MOVED = 0.2          # snapped fit farther than this x tol from the mesh: the unsnapped fit is tried
+ 
+ 
+ # ----------------------------------------------------------------------------- detection
+@@ -1412,6 +1413,15 @@ def _try_axis(mesh, tol, log, axis):
+             if r2 is not None:
+                 log("  2.5D: passes without snapping; snapping skipped")
+             return r2
++        # snapping to clean values moves a surface by up to tol: when the fit without it is much
++        # closer to the mesh, the part was not drawn to clean values, and the closer fit is kept
++        d = r.extras["distances"][0]
++        if d > SNAP_MOVED * tol:
++            r2 = _reconstruct_body_(mesh, tol, lambda *a: None, snap=False, axis=axis)
++            if r2 is not None and r2.extras["distances"][0] < 0.5 * d:
++                log(f"  2.5D: without snapping the mesh is within {r2.extras['distances'][0]:.4f} mm of the "
++                    f"model (snapped: {d:.4f} mm); snapping skipped")
++                return r2
+         return r
+     except Exception as e:                       # any construction failure: use the arrangement
+         log(f"  2.5D: construction failed ({type(e).__name__}: {str(e)[:80]}); using the surface arrangement")
+@@ -1669,7 +1679,7 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
+         return None
+     res = Result(shape=solid, mode="exact")
+     res.extras = dict(prims=[], analytic_fraction=1.0, summary=f"2.5D: {len(feats)} features",
+-                      volume_error=vol_err, brep=None, valid=True, passed=True,
++                      volume_error=vol_err, brep=None, valid=True, passed=True, distances=(dmax, dback),
+                       prism25=dict(axis=k, features=feats, cylinders=_order_cyls(cyls),
+                                    revolved=[{q: v for q, v in f.items() if q != "solid"} for f in revs],
+                                    crosscuts=xcuts, blends=blist))
+diff --git a/stl2cad/segment.py b/stl2cad/segment.py
+index 7e941c4..c0b2c64 100644
+--- a/stl2cad/segment.py
++++ b/stl2cad/segment.py
+@@ -417,7 +417,14 @@ class Segmenter:
+             reg = faces[lab == c]
+             X = self.m.vertices[np.unique(self.m.faces[reg])]
+             done = False
+-            if "torus" in self.kinds and len(reg) >= 8:
++            if "plane" in self.kinds:          # a narrow flat face below the RANSAC area threshold
++                q = fit("plane", X)
++                if q is not None and np.isfinite(q.rms) and np.abs(q.distance(X)).max() < self.tol \
++                        and np.all(np.abs(self.fn[reg] @ np.asarray(q.p["n"])) > np.cos(np.radians(1.0))):
++                    q.faces, q.pts, q.area = reg, X, float(self.fa[reg].sum())
++                    out.append(q)
++                    done = True
++            if not done and "torus" in self.kinds and len(reg) >= 8:
+                 init = torus_init(self.fc[reg], self.fn[reg])
+                 if init is not None:
+                     q = fit("torus", X, init=init)
+-- 
+2.43.0
+
+
+From aa8639b867bd8c1d06b1cd7d7438f554e44d24e8 Mon Sep 17 00:00:00 2001
+From: Claude <claude@local>
+Date: Mon, 30 Nov 2026 14:20:01 -0600
+Subject: [PATCH 3/3] stl2cad: plate decomposition and oblique prisms, with
+ CadQuery and SolidWorks scripts
+
+plates.py: an exact solid as a union of plates (slabs between parallel opposite planar
+faces), each a profile extruded by its thickness. Profiles are the sections inside the
+solid over the whole thickness; if these do not make up the solid, a plate whose two
+sections differ (a brace clipped by the box at an angle) gets the projection of what is
+left of the solid in its slab, and the union is trimmed to the box. Checks by sampled
+points (OCC's booleans between the plates and a fitted solid drop pieces); booleans with
+fuzzy tolerances tried in turn. plates_script writes the CadQuery script (one sketch per
+plate in the plate's own frame).
+
+swplate.py: the SolidWorks script for plates: the first frame-aligned plate as a feature,
+every other plate and each trim cut sketched after turning the body (Move/Copy Body) so
+its normal is z, and turned back; each turn checked by the centre of mass. swgen's XCUTS
+loop takes a sequence of turns. Sketch coordinates are rounded as the levels are, so one
+plane reads alike in every plate.
+
+oblique.py: a prism along a direction slanted to its caps, clipped by its box (gen_random's
+tilted extrusions). The direction from the face normals; a shear about the bottom cap makes
+the part a straight prism; the union of its two cap sections is fitted by prism25 and
+extruded along the direction in the CadQuery script. No SolidWorks script yet.
+
+codegen tries the plates script after the stacked-prism script; pipeline writes the
+SolidWorks plates script and reports that oblique prisms have none.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BdLZZ8R4FqXDzDRWDvVnZQ
+---
+ stl2cad/codegen.py  |  21 +++
+ stl2cad/exact.py    |   8 +
+ stl2cad/oblique.py  | 165 ++++++++++++++++++
+ stl2cad/pipeline.py |  10 +-
+ stl2cad/plates.py   | 404 ++++++++++++++++++++++++++++++++++++++++++++
+ stl2cad/swgen.py    |  28 +--
+ stl2cad/swplate.py  | 255 ++++++++++++++++++++++++++++
+ 7 files changed, 880 insertions(+), 11 deletions(-)
+ create mode 100644 stl2cad/oblique.py
+ create mode 100644 stl2cad/plates.py
+ create mode 100644 stl2cad/swplate.py
+
+diff --git a/stl2cad/codegen.py b/stl2cad/codegen.py
+index 5db62fd..b86d8e7 100644
+--- a/stl2cad/codegen.py
++++ b/stl2cad/codegen.py
+@@ -964,6 +964,27 @@ def generate(res, name, tol, log=print):
+                 return code, "feature", msg
+         msgs.append("stacked-prism script " + msg)
+         code = None
++    from . import plates as plates_
++    obl = res.extras.get("oblique")              # an oblique prism: its profile and direction are known
++    decs = [obl] if obl is not None else plates_.decompositions(res.shape, tol, log=log)
++    tried, msg = 0, ""
++    try:                                         # sheet-like parts: one extruded profile per plate
++        for dec in decs:
++            tried += 1
++            for nd in (4, 10):
++                code = plates_.plates_script(dec, name, nd)
++                ok, msg = verify(code, res.shape, tol)
++                if ok:
++                    if obl is None:              # the SolidWorks plates script takes plates normal to their profiles
++                        res.extras["plates"] = dec
++                    return code, "feature", msg
++            if tried >= 3:
++                break
++    except Exception as e:                       # a boolean failure falls through to the next form
++        msgs.append(f"plates: {e}")
++    if tried:
++        msgs.append("plates script " + msg)
++    code = None
+     try:
+         code = prism_script(res.shape, name, tol)
+     except Exception as e:                       # a detector failure falls through to the next form
+diff --git a/stl2cad/exact.py b/stl2cad/exact.py
+index b8fb165..2bfbacf 100644
+--- a/stl2cad/exact.py
++++ b/stl2cad/exact.py
+@@ -490,6 +490,14 @@ def reconstruct(mesh, opts, spec=None, log=print):
+     if opts.get("prism25", True):
+         from . import prism25
+         res = prism25.reconstruct(mesh, tol, log=log)
++        if res is not None:
++            return res
++        from . import oblique
++        try:
++            res = oblique.reconstruct(mesh, tol, log=log)   # a prism along a direction slanted to its caps
++        except Exception as e:                   # a construction failure: the next forms are tried
++            log(f"  oblique prism: failed ({type(e).__name__}: {str(e)[:80]})")
++            res = None
+         if res is not None:
+             return res
+         from . import revolve
+diff --git a/stl2cad/oblique.py b/stl2cad/oblique.py
+new file mode 100644
+index 0000000..6dd05fe
+--- /dev/null
++++ b/stl2cad/oblique.py
+@@ -0,0 +1,165 @@
++"""Oblique prisms: a profile in a cap plane extruded along a direction d that is not normal to the plane, the
++result clipped by its bounding box (a part sheared in its box, as gen_random's tilted extrusions).
++
++Method:
++  1. Direction d: the cross products of pairs of dominant face normals (not frame axes) give candidates; the one
++     with most area on its walls (faces whose normals are normal to d) and on frame planes (caps and box
++     clips) is refined as the smallest eigenvector of sum a n n^T over its walls.
++  2. Cap normal n: the frame axis not normal to d with most face area along it; the caps are the planes
++     n . x = a and n . x = b at the ends of the part along n.
++  3. A shear about the plane n . x = a that maps d to n (in the frame where n is z) makes the part a straight
++     prism along z clipped by planes. Its sections at the two caps are the profile P clipped differently; their
++     union U lies in P and holds every line along d that meets the part (the clip planes are the box faces, and
++     no line along d crosses the part from one side face to the other between the caps), so U extruded along d
++     and cut to the box is the part.
++  4. U is fitted with lines and arcs by the stacked-prism code (prism25) on a straight prism of U, and its face at
++     z = a, turned back from the sheared frame (the shear moves nothing in that plane), is the profile.
++reconstruct(mesh, tol) -> Result with extras["oblique"] = dict(plates=[dict(normal=n, c0=a, c1=b, faces, dir=d)],
++trim=(lo, hi)) (the plates format: plates.plates_script builds it; there is no SolidWorks form yet), or None.
++"""
++import numpy as np
++import cadquery as cq
++
++from .core import Result
++
++WALL = 0.02             # a face is a wall of d when |n . d| is below this
++AXIS = 1e-3             # d within this (1 - |d . e|) of a frame axis: not oblique
++_DEBUG = False
++
++
++def direction(mesh):
++    """(d, wall fraction) or None: the extrusion direction from the mesh normals."""
++    from collections import Counter
++    n, A = mesh.face_normals, mesh.area_faces
++    keys = Counter()
++    for k, a in zip(map(tuple, np.round(n, 2)), A):
++        keys[k] += a
++    top = [np.array(k) / np.linalg.norm(k) for k, _ in keys.most_common(12)]
++    best = None
++    for i in range(len(top)):
++        for j in range(i + 1, len(top)):
++            d = np.cross(top[i], top[j])
++            s = np.linalg.norm(d)
++            if s < 0.2:
++                continue
++            d /= s
++            if np.max(np.abs(d)) > 0.999:          # a frame axis: the stacked-prism code's case
++                continue
++            # walls of d, or faces on frame planes (caps and box clips)
++            w = A[(np.abs(n @ d) < WALL) | (np.abs(n).max(1) > 1 - 1e-6)].sum() / A.sum()
++            if best is None or w > best[0]:
++                best = (w, d)
++    if best is None:
++        return None
++    w = np.abs(n @ best[1]) < 0.05
++    ev, V = np.linalg.eigh((n[w] * A[w, None]).T @ n[w])
++    d = V[:, 0]
++    d = d * np.sign(d[np.argmax(np.abs(d))])
++    return d, float(A[np.abs(n @ d) < WALL].sum() / A.sum())
++
++
++def cap_normal(mesh, d):
++    """The normal of the cap planes: the frame axis (or else the dominant normal) not normal to d with most
++    face area along it."""
++    n, A = mesh.face_normals, mesh.area_faces
++    best = None
++    for e in np.eye(3):
++        if abs(e @ d) < 0.1:
++            continue
++        a = A[np.abs(n @ e) > 1 - 1e-6].sum()
++        if best is None or a > best[0]:
++            best = (a, e)
++    return None if best is None or best[0] < 1e-9 else best[1]
++
++
++def _rotation_to_z(n):
++    z = np.array([0.0, 0, 1])
++    if 1 - abs(n @ z) < 1e-12:
++        return np.diag([1.0, np.sign(n[2]), np.sign(n[2])])
++    v = np.cross(n, z)
++    s, c = np.linalg.norm(v), n @ z
++    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
++    return np.eye(3) + K + K @ K * ((1 - c) / s ** 2)
++
++
++def reconstruct(mesh, tol, log=print):
++    import shapely
++    import trimesh
++    from shapely.ops import unary_union
++    from . import prism25
++    r = direction(mesh)
++    if r is None:
++        return None
++    d, wall = r
++    if 1 - np.max(np.abs(d)) < AXIS or wall < 0.1:
++        return None
++    n = cap_normal(mesh, d)
++    if n is None:
++        return None
++    R = _rotation_to_z(n)
++    dq = R @ d
++    a, b = (mesh.vertices @ n).min(), (mesh.vertices @ n).max()
++    z = np.array([0.0, 0, 1])
++    S = np.eye(3) - np.outer(dq / dq[2] - z, z)          # shear about z = a: dq -> along z, z = a fixed
++    q = mesh.vertices @ R.T
++    sm = mesh.copy()
++    sm.vertices = (q - a * z) @ S.T + a * z
++    log(f"  oblique prism: direction ({d[0]:.4f}, {d[1]:.4f}, {d[2]:.4f}), {100 * wall:.1f} % of the area "
++        f"on walls; caps normal to ({n[0]:.0f}, {n[1]:.0f}, {n[2]:.0f})")
++    eps = 1e-3 * (b - a)
++    # loops nest (outer outlines and holes): even-odd within each section, then the union of the two
++    secs = []
++    for h in (a + eps, b - eps):
++        g = None
++        for L in prism25.section_loops(sm, 2, h, tol):
++            P = np.asarray(L[0], float)
++            if len(P) < 3:
++                continue
++            pg = shapely.Polygon(P).buffer(0)
++            g = pg if g is None else g.symmetric_difference(pg)
++        if g is not None:
++            secs.append(g)
++    U = unary_union(secs).buffer(1e-3 * tol, join_style="mitre").buffer(-1e-3 * tol, join_style="mitre")
++    pieces = [g for g in getattr(U, "geoms", [U]) if g.area > tol * tol]
++    if not pieces:
++        return None
++    meshes = [trimesh.creation.extrude_polygon(g, b - a) for g in pieces]
++    pm = trimesh.util.concatenate(meshes) if len(meshes) > 1 else meshes[0]
++    pm.apply_translation([0, 0, a])
++    p = prism25._try_axis(pm, tol, log if _DEBUG else (lambda *x: None), 2)
++    if p is None:
++        log("  oblique prism: the profile could not be fitted with lines and arcs")
++        return None
++    faces = [f for f in p.shape.Faces() if f.geomType() == "PLANE"
++             and abs(f.normalAt().z) > 1 - 1e-9 and abs(f.Center().z - a) < 1e-6 * (b - a + 1)]
++    if not faces:
++        return None
++    if not np.allclose(R, np.eye(3)):
++        from OCP.gp import gp_Trsf
++        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
++        T, Q = gp_Trsf(), R.T
++        T.SetValues(*Q[0], 0.0, *Q[1], 0.0, *Q[2], 0.0)
++        faces = [cq.Face(BRepBuilderAPI_Transform(f.wrapped, T, True).Shape()) for f in faces]
++    lo, hi = mesh.bounds
++    v = cq.Vector(*(d * (b - a) / (d @ n)))
++    body = None
++    for f in faces:
++        s = cq.Solid.extrudeLinear(f, v)
++        body = s if body is None else body.fuse(s)
++    body = body.intersect(cq.Solid.makeBox(*(hi - lo), cq.Vector(*lo))).clean()
++    sols = body.Solids()
++    if len(sols) != 1 or not body.isValid():
++        log(f"  oblique prism: {len(sols)} solid(s), valid={body.isValid()}")
++        return None
++    body = sols[0]
++    dv = abs(body.Volume() - mesh.volume) / mesh.volume
++    d1, d2 = prism25._distance_check(body, mesh)
++    log(f"  oblique prism: {len(faces)} profile face(s), volume error {100 * dv:.3f} %, max distance "
++        f"mesh->model {d1:.4f} mm, model->mesh {d2:.4f} mm")
++    if dv > 3e-3 or d1 > 1.5 * tol or d2 > 4 * tol:      # the stacked-prism acceptance, volume tighter
++        return None
++    out = Result(shape=body, mode="exact")
++    dec = dict(plates=[dict(normal=n, c0=float(a), c1=float(b), faces=faces, dir=d)], trim=(tuple(lo), tuple(hi)))
++    out.extras = dict(prims=[], analytic_fraction=1.0, summary="oblique prism", volume_error=dv, brep=None,
++                      valid=True, passed=True, oblique=dec)
++    return out
+diff --git a/stl2cad/pipeline.py b/stl2cad/pipeline.py
+index e483eb2..f605c2b 100644
+--- a/stl2cad/pipeline.py
++++ b/stl2cad/pipeline.py
+@@ -261,7 +261,8 @@ def save(res, path, o, log=print, out_dir=None):
+             log(f"script: not written ({msg})")
+         res.report += f"\nscript: {kind + ' script, ' + msg if code else 'not written (' + msg + ')'}"
+     if o.export_solidworks and res.mode == "exact" and (res.extras.get("prism25") is not None
+-                                                         or res.extras.get("revolve") is not None):
++                                                         or res.extras.get("revolve") is not None
++                                                         or res.extras.get("plates") is not None):
+         from .swgen import solidworks_script, solidworks_revolve_script, verify_with_standin
+         t0 = time.time()
+         swname = base + "_solidworks"
+@@ -269,6 +270,9 @@ def save(res, path, o, log=print, out_dir=None):
+         try:
+             if res.extras.get("revolve") is not None:
+                 code = solidworks_revolve_script(res.extras["revolve"], res.shape, swname)
++            elif res.extras.get("plates") is not None:
++                from .swplate import solidworks_plates_script
++                code = solidworks_plates_script(res.extras["plates"], swname)
+             else:
+                 code = solidworks_script(res.extras["prism25"], swname)
+         except ValueError as e:                  # a feature the generator cannot express
+@@ -287,6 +291,10 @@ def save(res, path, o, log=print, out_dir=None):
+             msg = "not written: " + (m1 if not ok1 else m2)
+         log("SolidWorks script: " + msg)
+         res.report += "\nSolidWorks script: " + msg
++    if o.export_solidworks and res.mode == "exact" and res.extras.get("oblique") is not None:
++        msg = "not written: an oblique prism has no SolidWorks form yet"
++        log("SolidWorks script: " + msg)
++        res.report += "\nSolidWorks script: " + msg
+     f = os.path.join(out_dir, stem + "_report.txt")
+     with open(f, "w") as fh:
+         fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n\nsymmetry analysis:\n" +
+diff --git a/stl2cad/plates.py b/stl2cad/plates.py
+new file mode 100644
+index 0000000..751578f
+--- /dev/null
++++ b/stl2cad/plates.py
+@@ -0,0 +1,404 @@
++"""Plate decomposition of an exact solid: the solid as a union of plates, each a planar profile extruded by
++its thickness normal to its plane (sheet-like parts: walls, webs, ribs, braces at any angle).
++
++A plate is a slab between two parallel planar faces of the solid with opposite outward normals and material
++between them. Its profile is first the part of the solid's section that lies inside the solid over the whole
++thickness: the section at the slab's lower face intersected with the section at its upper face. When these
++plates do not make up the solid (a brace clipped by the faces of the box at an angle), a plate whose two
++sections differ gets as profile the projection, onto its plane, of what is left of the solid in its slab
++once the other plates are taken away, and the union is cut to the bounding box. The decomposition is kept
++when the plates together give the solid's volume to VOL_TOL; the script made from it is verified against
++the solid.
++"""
++import numpy as np
++import cadquery as cq
++
++NS = 2000               # sampled points for the checks
++VOL_TOL = 1e-3          # relative: union of the plates against the solid (a first check; the script is verified)
++THIN = 0.3              # a slab is a plate when its thickness is at most this fraction of its smaller in-plane size
++_DEBUG = False
++ANG = 1e-6              # parallel planes: 1 - |n1 . n2| below this
++
++
++def _planes(shape):
++    """Distinct planes of the solid's planar faces: (outward unit normal, offset n . p, area)."""
++    out = []
++    for f in shape.Faces():
++        if f.geomType() != "PLANE":
++            continue
++        n = np.array(f.normalAt().toTuple())
++        c = float(n @ np.array(f.Center().toTuple()))
++        for q in out:
++            if 1 - q[0] @ n < ANG and abs(q[1] - c) < 1e-7:
++                q[2] += f.Area()
++                break
++        else:
++            out.append([n, c, f.Area()])
++    return out
++
++
++def _section(shape, n, c, size):
++    """Faces of the solid's section by the plane n . x = c."""
++    n = cq.Vector(*n)
++    pl = cq.Face.makePlane(4 * size, 4 * size, basePnt=cq.Vector(*(c * np.array(n.toTuple()))), dir=n)
++    return shape.intersect(pl)
++
++
++def slabs(shape, tol):
++    """Plate slabs of the solid: (unit normal, c0, c1) with material for c0 < n . x < c1, c1 - c0 the
++    thickness; each slab once (the normal of its lower face, sign-normalized)."""
++    P = _planes(shape)
++    bb = shape.BoundingBox()
++    size = max(bb.xlen, bb.ylen, bb.zlen)
++    out = []
++    for n, c, _ in P:
++        # a lower face (outward normal -m) at c and an upper face (outward normal m) at c' > c, nearest
++        m = -n
++        lo = -c
++        best, block = None, None
++        for n2, c2, _ in P:
++            if 1 - n2 @ m < ANG and c2 > lo + tol and (best is None or c2 < best):
++                best = c2
++            if 1 + n2 @ m < ANG and -c2 > lo + tol and (block is None or -c2 < block):
++                block = -c2                      # another lower face further along: no material through
++        if best is None or (block is not None and block < best):
++            continue
++        t = best - lo
++        if t > THIN * size:
++            continue
++        mid = _section(shape, m, lo + 0.5 * t, size)
++        if mid.Area() < 1e-9:
++            continue
++        # one slab is found from both of its faces: keep it once, with the sign-normalized normal
++        j = int(np.argmax(np.abs(m) > 1e-9))
++        mm, a_, b_ = (m, lo, best) if m[j] > 0 else (-m, -best, -lo)
++        if all(1 - q @ mm > ANG or abs(qa - a_) > tol or abs(qb - b_) > tol for q, qa, qb in out):
++            out.append((mm, a_, b_))
++    return out
++
++
++def _shadow(body, m, a, b, size, tol):
++    """The projection onto the plane m . x = a of the body's part in the slab a < m . x < b, as faces on
++    that plane, or None when that part has a curved face or a curved edge off the slab's planes. The
++    projected planar faces are joined in plate coordinates (vertices closer than tol / 10 merged)."""
++    import shapely
++    from shapely.ops import unary_union
++    from OCP.BRepTools import BRepTools_WireExplorer
++    x = frame(m)
++    y = np.cross(m, x)
++    big = cq.Face.makePlane(6 * size, 6 * size, basePnt=cq.Vector(*(a * m)), dir=cq.Vector(*m))
++    part = body.intersect(cq.Solid.extrudeLinear(big, cq.Vector(*((b - a) * m))))
++    polys = []
++    for f in part.Faces():
++        if f.geomType() != "PLANE":
++            return None
++        if abs(np.array(f.normalAt().toTuple()) @ m) < 1e-9:     # parallel to m: projects to a segment
++            continue
++        rings = []
++        for w in [f.outerWire()] + f.innerWires():
++            if any(e.geomType() != "LINE" for e in w.Edges()):
++                return None
++            ex, pts = BRepTools_WireExplorer(w.wrapped, f.wrapped), []
++            while ex.More():
++                q = np.array(cq.Vertex(ex.CurrentVertex()).toTuple())
++                pts.append((q @ x, q @ y))
++                ex.Next()
++            rings.append(pts)
++        if len(rings[0]) < 3:                   # a sliver face
++            continue
++        polys.append(shapely.Polygon(rings[0], [r for r in rings[1:] if len(r) >= 3]).buffer(0))
++    if not polys:
++        return None
++    u = unary_union(polys).buffer(0.01 * tol, join_style="mitre").buffer(-0.01 * tol, join_style="mitre")
++    u = u.simplify(0.1 * tol)
++    P = lambda c: cq.Vector(*(a * m + c[0] * x + c[1] * y))
++    faces = []
++    for pg in getattr(u, "geoms", [u]):
++        if pg.is_empty or pg.area < tol * tol:
++            continue
++        ws = [cq.Wire.makePolygon([P(c) for c in r.coords[:-1]], close=True)
++              for r in [pg.exterior] + list(pg.interiors)]
++        g = cq.Face.makeFromWires(ws[0], ws[1:])
++        if np.array(g.normalAt().toTuple()) @ m < 0:
++            g = cq.Face(g.wrapped.Reversed())
++        faces.append(g)
++    return cq.Compound.makeCompound(faces) if faces else None
++
++
++_FUZZ = [0.0]           # fuzzy tolerance (mm) of the booleans between plates and the solid, set per solid
++FUZZ = (1e-6, 0.0, 1e-5)  # ... as fractions of the solid's size, tried in turn
++
++
++def _bop(a, op, b):
++    """a.op(b) with the fuzzy tolerance (faces of the plates and of the solid coincide only to the fit's
++    rounding, and OCC's exact booleans then drop pieces); the exact boolean if the fuzzy one fails."""
++    try:
++        return getattr(a, op)(b, tol=_FUZZ[0]) if _FUZZ[0] > 0 else getattr(a, op)(b)
++    except Exception:
++        return getattr(a, op)(b)
++
++
++class _Inside:
++    """Point classification against a solid (no booleans: OCC's booleans between plates and a fitted solid
++    whose faces they meet to ~1e-7 can drop pieces)."""
++    def __init__(self, solid, lo=None, hi=None):
++        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
++        self.c = BRepClass3d_SolidClassifier(solid.wrapped)
++        bb = solid.BoundingBox()
++        self.lo = np.array([bb.xmin, bb.ymin, bb.zmin])
++        self.hi = np.array([bb.xmax, bb.ymax, bb.zmax])
++
++    def __call__(self, p):
++        from OCP.gp import gp_Pnt
++        from OCP.TopAbs import TopAbs_IN
++        if np.any(p < self.lo) or np.any(p > self.hi):
++            return False
++        self.c.Perform(gp_Pnt(*map(float, p)), 1e-9)
++        return self.c.State() == TopAbs_IN
++
++    def sample(self, n, rng, keep=None):
++        """n points inside the solid (and inside keep's box (lo, hi), if given), uniform."""
++        lo, hi = self.lo, self.hi
++        if keep is not None:
++            lo, hi = np.maximum(lo, keep[0]), np.minimum(hi, keep[1])
++        out, tries = [], 0
++        while len(out) < n and tries < 50 * n and np.all(hi > lo):
++            P = rng.uniform(lo, hi, (n, 3))
++            tries += n
++            out += [p for p in P if self(p)]
++        return np.array(out[:n])
++
++
++def _remake(f):
++    """A section face rebuilt on its plane from its wires: faces cut from a solid by a plane can lack
++    the curves on the surface that extrusion needs."""
++    try:
++        g = cq.Face.makeFromWires(f.outerWire(), f.innerWires())
++        if g.isValid() and abs(g.Area() - f.Area()) <= 1e-9 * max(f.Area(), 1.0):
++            return g
++    except Exception:
++        pass
++    return f.fix()
++
++
++def decompose(shape, tol, log=print):
++    """Plates whose extruded profiles make up the solid, or None: the first of decompositions()."""
++    return next(decompositions(shape, tol, log), None)
++
++
++def decompositions(shape, tol, log=print):
++    """Plate decompositions of the solid, each dict(plates=[dict(normal, c0, c1, faces)], trim=None or the
++    bounding box (lo, hi) the union is cut to). Profiles that lie inside the solid over the whole thickness
++    are tried first; then the same with the plates trimmed to the box afterwards (a plate clipped by the
++    box's faces at an angle, such as a brace, extends past the box by the wedge the clip cuts off). OCC's
++    booleans between the plates and a fitted solid are not reliable where faces meet to ~1e-7, so each is
++    tried with fuzzy tolerances FUZZ x size in turn; the caller verifies the script made from each."""
++    for fz in FUZZ:
++        for trim in (False, True):
++            r = _decompose(shape, tol, trim, log, fz)
++            if r is not None:
++                yield r
++
++
++def _decompose(shape, tol, trim, log, fz=1e-6):
++    bb = shape.BoundingBox()
++    size = max(bb.xlen, bb.ylen, bb.zlen)
++    _FUZZ[0] = fz * size
++    rng = np.random.default_rng(0)
++    ins = _Inside(shape)
++    V = shape.Volume()
++    S = slabs(shape, tol)
++    if not S:
++        return None
++    lo_b = np.array([bb.xmin, bb.ymin, bb.zmin])
++    hi_b = np.array([bb.xmax, bb.ymax, bb.zmax])
++
++    def box(a_, b_):
++        return cq.Solid.makeBox(*(b_ - a_), cq.Vector(*a_))
++
++    def sections(body, m, a, b):
++        t = b - a
++        eps = 1e-3 * t
++        lo = _section(body, m, a + eps, 3 * size).translate(cq.Vector(*(-eps * m)))
++        hi = _section(body, m, b - eps, 3 * size).translate(cq.Vector(*(-(t - eps) * m)))
++        return lo, hi
++
++    def extrude(faces, m, t):
++        out = None
++        for f in faces:
++            s_ = cq.Solid.extrudeLinear(f, cq.Vector(*(t * m)))
++            out = s_ if out is None else _bop(out, "fuse", s_)
++        return out
++
++    def keep(prof):
++        return [_remake(f) for f in prof.Faces() if f.Area() > tol * tol]
++    # the part of each section inside the solid over the whole thickness
++    profs, bodies, tilted = [], [], []
++    for m, a, b in S:
++        lo, hi = sections(shape, m, a, b)
++        faces = keep(lo.intersect(hi))
++        profs.append(faces)
++        bodies.append(extrude(faces, m, b - a) if faces else None)
++        d = lo.cut(hi).Area() + hi.cut(lo).Area()
++        tilted.append(d > tol * np.sqrt(max(lo.Area(), 1e-12)))
++    if trim:
++        # a plate whose sections differ at its two faces (clipped by the box at an angle, or crossed at an
++        # angle by other plates): the projection of what is left of the solid in its slab once the other
++        # plates are taken away, so its profile holds its own material at both faces; the union is trimmed to
++        # the box afterwards. Plates oblique to the frame come first (a frame plate crossed by a brace then
++        # finds the brace taken away); a profile whose plate would reach outside the solid is not kept.
++        for i in sorted(range(len(S)), key=lambda i: np.max(np.abs(S[i][0])) > 1 - 1e-9):
++            if not tilted[i]:
++                continue
++            m, a, b = S[i]
++            rest = shape
++            for j, bd in enumerate(bodies):
++                if j != i and bd is not None:
++                    rest = _bop(rest, "cut", bd)
++            sh = _shadow(rest, m, a, b, size, tol)
++            if sh is None:
++                lo, hi = sections(rest, m, a, b)
++                sh = lo.fuse(hi).clean()
++            prof = keep(sh)
++            body = extrude(prof, m, b - a) if prof else None
++            if body is None:
++                continue
++            # the part of the plate inside the box must lie in the solid (sampled points)
++            P = _Inside(body).sample(NS // 4, rng, (lo_b, hi_b))
++            out = (np.mean([not ins(p) for p in P]) if len(P) else 1.0) * body.Volume() / V
++            if out > VOL_TOL:
++                if _DEBUG:
++                    log(f"    debug plate {np.round(m, 4)}: projected profile reaches outside ({100 * out:.3f} %)")
++                continue
++            profs[i], bodies[i] = prof, body
++    plates, inner = [], []
++    for (m, a, b), faces, body in zip(S, profs, bodies):
++        if body is None:
++            continue
++        plates.append(dict(normal=m, c0=a, c1=b, faces=faces))
++        inner.append(_Inside(body))
++    if not plates:
++        return None
++    # sampled: points of the solid outside every plate (uncovered), points of the plates (inside the box,
++    # if trimmed) outside the solid, by volume
++    keep = (lo_b, hi_b) if trim else None
++    P = ins.sample(NS, rng)
++    miss = float(np.mean([not any(f(p) for f in inner) for p in P]))
++    dv = 0.0
++    for f, body in zip(inner, [b_ for b_ in bodies if b_ is not None]):
++        Q = f.sample(NS // 4, rng, keep)
++        if len(Q):
++            dv += float(np.mean([not ins(q) for q in Q])) * body.Volume() / V
++    if dv > VOL_TOL or miss > VOL_TOL:
++        log(f"  plates{' (trimmed to the box)' if trim else ''}: {len(plates)} plate(s) do not make up the "
++            f"solid (outside the solid {100 * dv:.4f} %, uncovered {100 * miss:.4f} %, sampled)")
++        return None
++    log(f"  plates{' (trimmed to the box)' if trim else ''}: {len(plates)} plate(s), thicknesses "
++        + ", ".join(f"{p['c1'] - p['c0']:.4f}" for p in plates))
++    return dict(plates=plates, trim=(tuple(lo_b), tuple(hi_b)) if trim else None)
++
++
++def frame(m):
++    """In-plane x direction for a plate of unit normal m: the frame axis least aligned with m, made
++    normal to m (an axis-aligned plate gets frame axes as its sketch axes)."""
++    e = np.eye(3)[int(np.argmin(np.abs(m)))]
++    x = e - (e @ m) * m
++    return x / np.linalg.norm(x)
++
++
++def _area2(lp):
++    """Signed area of a 2D loop of ('line', p, q), ('arc', p, mid, q) edges (arcs by their chords)."""
++    pts = [q for e in lp for q in e[1:-1]]
++    return 0.5 * sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
++
++
++def _loops_uv(fc, x, y, m):
++    """The face's loops in plate coordinates, head to tail and cleaned of slivers; the outer loop
++    counterclockwise about m, the holes clockwise."""
++    from .swplate import _loops_2d, _rev
++    out = []
++    for k, lp in enumerate(_loops_2d([fc], np.array([x, y, m]))):
++        if lp[0][0] != "circle" and (_area2(lp) > 0) != (k == 0):
++            lp = [_rev(e) for e in reversed(lp)]
++        out.append(lp)
++    return out
++
++
++def _edge_code(e, f):
++    P = lambda q: f"P({f(q[0])}, {f(q[1])})"
++    if e[0] == "line":
++        return f"Edge.makeLine({P(e[1])}, {P(e[2])})"
++    if e[0] == "circle":
++        return f"Edge.makeCircle({f(e[2])}, {P(e[1])}, N)"
++    return f"Edge.makeThreePointArc({P(e[1])}, {P(e[2])}, {P(e[3])})"
++
++
++def _loop_code(lp, f):
++    """Edges of one loop; a line whose ends round to the same point is left out."""
++    pt = lambda q: (f(q[0]), f(q[1]))
++    return [_edge_code(e, f) for e in lp if not (e[0] == "line" and pt(e[1]) == pt(e[2]))]
++
++
++def plates_script(dec, name, nd=4):
++    """CadQuery feature script: one plate per slab, each a sketch of lines and arcs in the plate's lower
++    plane (coordinates in the plate's own frame) extruded by the plate's thickness along its normal, all
++    fused; then, if dec['trim'], cut to the box."""
++    plates = dec["plates"]
++    f = lambda x: f"{round(float(x), nd) + 0.0:.{nd}f}".rstrip("0").rstrip(".") if abs(float(x)) > 0.5 * 10 ** -nd else "0"
++    ts = sorted({round(p["c1"] - p["c0"], nd) for p in plates})
++    tname = {t: (f"t{n + 1}" if len(ts) > 1 else "t") for n, t in enumerate(ts)}
++    L = [f'"""{name}: parametric CadQuery model generated by stl2cad (exact mode, plates).\n',
++         f"The part is the union of {len(plates)} plate(s); each is a sketch of lines and arcs in the plate's",
++         "lower plane, extruded by the plate's thickness along its normal"
++         + ("; the union is then trimmed to a box" if dec["trim"] is not None else "") + ". Units: mm.",
++         f"Run:  python {name}.py [out.step]\n\"\"\"\n",
++         "import sys\n", "from cadquery import Edge, Face, Plane, Solid, Vector as V, Wire\n",
++         "# ---- parameters ----------------------------------------------------------"]
++    for t in ts:
++        L.append(f"{tname[t]} = {f(t)}    # plate thickness")
++    L += ["", "", "def plate(loops, t, D=None):",
++          '    """A sketch (outer loop first, then holes) extruded along the plane normal N, or along D (a',
++          '    direction with unit component along N), to the height t above the sketch plane."""',
++          "    wires = [Wire.assembleEdges(loop) for loop in loops]",
++          "    face = Face.makeFromWires(wires[0], wires[1:])",
++          "    return Solid.extrudeLinear(face, (N if D is None else D) * t)", "", "",
++          "part = None"]
++    for k, p in enumerate(plates, 1):
++        t = round(p["c1"] - p["c0"], nd)
++        m = np.asarray(p["normal"], float)
++        x = frame(m)
++        y = np.cross(m, x)
++        o = p["c0"] * m
++        L.append(f"# ---- plate {k}: thickness {tname[t]}, normal ({f(m[0])}, {f(m[1])}, {f(m[2])}) " + "-" * 10)
++        L.append(f"pl = Plane(origin={_v(o)}, xDir={_v(x)}, normal={_v(m)})")
++        L.append("N = pl.zDir")
++        if p.get("dir") is not None:
++            dd = np.asarray(p["dir"], float)
++            dd = dd / (dd @ m)
++            L.append(f"D = {_v(dd)}    # extrusion direction (oblique to the sketch plane)")
++        L.append("P = lambda u, v: pl.toWorldCoords((u, v))")
++        for fc in p["faces"]:
++            L.append("loops = [")
++            for lp in _loops_uv(fc, x, y, m):
++                L.append("    [" + ", ".join(_loop_code(lp, f)) + "],")
++            L.append("]")
++            L.append(f"body = plate(loops, {tname[t]}{', D' if p.get('dir') is not None else ''})")
++            L.append("part = body if part is None else part.fuse(body)")
++        L.append("")
++    if dec["trim"] is not None:
++        lo, hi = dec["trim"]
++        L += ["# ---- trim to the box " + "-" * 50,
++              f"lo, hi = V({f(lo[0])}, {f(lo[1])}, {f(lo[2])}), V({f(hi[0])}, {f(hi[1])}, {f(hi[2])})",
++              "part = part.intersect(Solid.makeBox(*(hi - lo).toTuple(), lo))", ""]
++    L.append("part = part.clean()")
++    L += ["", 'if __name__ == "__main__":',
++          f'    part.exportStep(sys.argv[1] if len(sys.argv) > 1 else "{name}.step")']
++    return "\n".join(L) + "\n"
++
++
++def _v(a):
++    return "V(" + ", ".join(_f10(c) for c in a) + ")"
++
++
++def _f10(x):
++    return repr(round(float(x), 12) + 0.0)
+diff --git a/stl2cad/swgen.py b/stl2cad/swgen.py
+index 1952d06..1bacb6b 100644
+--- a/stl2cad/swgen.py
++++ b/stl2cad/swgen.py
+@@ -1905,19 +1905,27 @@ def build():
+         tin, tout = st.get("turn_in", True), st.get("turn_out", True)
+         if tin and not sw.turned_back:
+             raise RuntimeError("the cuts along a second axis need the part in the STL's orientation")
+-        if st["axis"] is not None and tin:
+-            r = sw.turn_about(st["axis"], st["angle"], st["turned"], "Turn cut axis to z")
+-            if r is None:
+-                raise RuntimeError(f"{st['name']}: no turn brings the cut axis to z")
+-            print(f"turned the cut axis to z " + r)
++        # one turn about a model axis, or (an oblique sketch plane) a sequence of turns, each checked by
++        # the centre of mass it brings the body to ('turned' on the way in, 'back' on the way out)
++        turns = st.get("turns")
++        if turns is None:
++            turns = [] if st["axis"] is None else [dict(axis=st["axis"], angle=st["angle"], turned=st["turned"],
++                                                        back=st["back"])]
++        if tin:
++            for t in turns:
++                r = sw.turn_about(t["axis"], t["angle"], t["turned"], "Turn cut axis to z")
++                if r is None:
++                    raise RuntimeError(f"{st['name']}: no turn brings the cut axis to z")
++                print(f"turned the cut axis to z " + r)
+         sw.direct, sw.helper_ab = True, st["helper"]
+         build_step(sw, st)
+         sw.direct, sw.helper_ab = False, None
+-        if st["axis"] is not None and tout:
+-            r = sw.turn_about(st["axis"], -st["angle"], st["back"], "Turn back")
+-            if r is None:
+-                raise RuntimeError(f"{st['name']}: no turn brings the body back")
+-            print("turned back " + r)
++        if tout:
++            for t in reversed(turns):
++                r = sw.turn_about(t["axis"], -t["angle"], t["back"], "Turn back")
++                if r is None:
++                    raise RuntimeError(f"{st['name']}: no turn brings the body back")
++                print("turned back " + r)
+     for b in BLENDS:                             # fillets and chamfers, last
+         if not sw.turned_back:
+             raise RuntimeError("the fillets and chamfers need the part in the STL's orientation")
+diff --git a/stl2cad/swplate.py b/stl2cad/swplate.py
+new file mode 100644
+index 0000000..58cbd3b
+--- /dev/null
++++ b/stl2cad/swplate.py
+@@ -0,0 +1,255 @@
++"""SolidWorks feature tree for a plate decomposition (stl2cad.plates): one Extruded Boss per plate, then, if
++the plates were trimmed to the bounding box, one Extruded Cut per box face the plates stick out of.
++
++The first plate is an axis-aligned one, built along its own axis (swgen's FEATURES). Every other plate and
++every trim cut is an XCUTS entry: the body is turned by Move/Copy Body features so the plate normal is +z
++(a turn about x, then one about y; a plate normal to a frame axis needs one quarter turn), the plate's
++sketch is drawn and extruded along z between its two levels, and the body is turned back. Every feature
++and every turn is checked by the volume and centre of mass that CadQuery gives for the same sequence.
++"""
++import math
++
++import numpy as np
++import cadquery as cq
++
++from . import swgen
++from .core import mass_props
++from .sketchplan import plan_outline
++
++
++class _Loop:                                     # the loop object swgen._loop_code expects
++    def __init__(self, edges):
++        self.edges, self.pattern, self.linear = edges, None, None
++
++
++def turns_to_z(m):
++    """[(model axis, angle)] turning the unit vector m to +z: about x (into the xz plane), then about y.
++    Turns of no angle are left out. Returns (turns, R) with R the total rotation (R @ m = +z)."""
++    m = np.asarray(m, float)
++    a = math.atan2(m[1], m[2])
++    R1 = swgen._rot(0, a)
++    m1 = R1 @ m
++    b = math.atan2(-m1[0], m1[2])
++    R = swgen._rot(1, b) @ R1
++    turns = [(ax, ang) for ax, ang in ((0, a), (1, b)) if abs(ang) > 1e-12]
++    return turns, R
++
++
++def _loops_2d(faces, R, nd=None):
++    """Loops of the faces' edges in sketch coordinates (the first two of R @ p): ('line', p, q),
++    ('arc', start, mid, end), ('circle', centre, r); head to tail. With nd, every coordinate and radius
++    is rounded to nd decimals, as the levels are (one plane's coordinate then reads alike in every
++    plate's sketch and level)."""
++    from OCP.BRepTools import BRepTools_WireExplorer
++    from OCP.TopAbs import TopAbs_REVERSED
++    xy = lambda v: tuple(float(c) for c in (R @ np.array(v.toTuple()))[:2])
++    loops = []
++    for f in faces:
++        for w in [f.outerWire()] + f.innerWires():
++            ex = BRepTools_WireExplorer(w.wrapped, f.wrapped)
++            es = []
++            while ex.More():
++                e = cq.Edge(ex.Current())
++                g = e.geomType()
++                p0, p1 = e.startPoint(), e.endPoint()
++                if ex.Orientation() == TopAbs_REVERSED:      # the wire runs end to start
++                    p0, p1 = p1, p0
++                if g == "LINE":
++                    es.append(("line", xy(p0), xy(p1)))
++                elif g == "CIRCLE" and e.IsClosed():
++                    es.append(("circle", xy(e.arcCenter()), float(e.radius())))
++                elif g == "CIRCLE":
++                    es.append(("arc", xy(p0), xy(e.positionAt(0.5)), xy(p1)))
++                else:
++                    raise ValueError(f"plate outline edge of type {g}")
++                ex.Next()
++            loops.append(_clean(_chain(es)))
++    if nd is not None:
++        rd = lambda q: tuple(round(float(c), nd) + 0.0 for c in q) if np.ndim(q) else round(float(q), nd)
++        loops = [[(e[0],) + tuple(rd(q) for q in e[1:]) for e in lp] for lp in loops]
++    return loops
++
++
++def _clean(es, eps=1e-3):
++    """Drop line edges shorter than eps (slivers left by the fit), close the gaps they leave by
++    moving the next edge's start onto the previous edge's end, and join collinear lines."""
++    if len(es) < 3 or es[0][0] == "circle":
++        return es
++    keep = [e for e in es if not (e[0] == "line" and math.dist(e[1], e[2]) < eps)]
++    if len(keep) < 3:
++        return es
++    out = [list(e) for e in keep]
++    for i in range(len(out)):
++        out[i][1] = out[i - 1][-1]
++    j, res = 0, [tuple(e) for e in out]
++    while j < len(res) and len(res) > 3:
++        a, b = res[j - 1], res[j]
++        if a[0] == b[0] == "line":
++            u = np.subtract(a[2], a[1]); v = np.subtract(b[2], b[1])
++            if abs(u[0] * v[1] - u[1] * v[0]) < eps * np.linalg.norm(u) * np.linalg.norm(v) * 1e-3 + 1e-12 \
++                    and u @ v > 0:
++                res[j - 1] = ("line", a[1], b[2])
++                del res[j]
++                continue
++        j += 1
++    return res
++
++
++def _rev(e):
++    return (e[0], e[-1]) + tuple(reversed(e[2:-1])) + (e[1],) if e[0] == "arc" else (e[0], e[2], e[1])
++
++
++def _chain(es):
++    """Edges of a closed loop head to tail (each edge turned as needed)."""
++    if len(es) == 1 or es[0][0] == "circle":
++        return es
++    nxt = es[1]
++    d = lambda p, q: math.dist(p, q)
++    if min(d(es[0][1], nxt[1]), d(es[0][1], nxt[-1])) < min(d(es[0][-1], nxt[1]), d(es[0][-1], nxt[-1])):
++        es[0] = _rev(es[0])
++    for i in range(1, len(es)):
++        if d(es[i][1], es[i - 1][-1]) > d(es[i][-1], es[i - 1][-1]):
++            es[i] = _rev(es[i])
++    return es
++
++
++def _plans(loops):
++    plans, full = [], True
++    for lp in loops:
++        if len(lp) == 1:
++            plans.append([])
++            continue
++        try:
++            ops, ok = plan_outline([tuple([e[0]] + [tuple(map(float, q)) for q in e[1:]]) for e in lp])
++        except Exception:
++            ops, ok = [], False
++        plans.append(ops)
++        full = full and ok
++    return plans, full
++
++
++def _plate_solid(p):
++    out = None
++    t = p["c1"] - p["c0"]
++    for f in p["faces"]:
++        s = cq.Solid.extrudeLinear(f, cq.Vector(*(t * np.asarray(p["normal"], float))))
++        out = s if out is None else out.fuse(s)
++    return out
++
++
++def solidworks_plates_script(dec, name, nd=6):
++    plates = dec["plates"]
++    axis_of = lambda p: next((k for k in range(3) if abs(abs(p["normal"][k]) - 1) < 1e-9), None)
++    solids = [_plate_solid(p) for p in plates]
++    first = [i for i, p in enumerate(plates) if axis_of(p) is not None]
++    if not first:
++        raise ValueError("no plate is normal to a frame axis")
++    i0 = max(first, key=lambda i: solids[i].Volume())
++    order = [i0] + [i for i in range(len(plates)) if i != i0]
++    t3 = lambda q: "(%.5f, %.5f, %.5f)" % tuple(float(x) for x in q)
++
++    union, before, entries = None, None, []
++    for n, i in enumerate(order, 1):
++        p = plates[i]
++        union = solids[i] if union is None else union.fuse(solids[i]).clean()
++        v, c = mass_props(union)
++        entries.append(dict(p=p, name=f"Plate {n} (t {p['c1'] - p['c0']:.4g})", op="add", volume=v, com=np.array(c),
++                            before=before, faces=p["faces"], lo=p["c0"], hi=p["c1"], normal=p["normal"]))
++        before = np.array(c)
++    if dec["trim"] is not None:                  # cut away what sticks out of each box face
++        lo_b, hi_b = (np.asarray(x, float) for x in dec["trim"])
++        for k in range(3):
++            for side in (1, -1):
++                bb = union.BoundingBox()
++                ub = np.array([bb.xmin, bb.ymin, bb.zmin]), np.array([bb.xmax, bb.ymax, bb.zmax])
++                face = hi_b[k] if side > 0 else lo_b[k]
++                past = ub[1][k] - face if side > 0 else face - ub[0][k]
++                if past < 1e-6:
++                    continue
++                a0, a1 = ub[0] - 1.0, ub[1] + 1.0
++                a0[k], a1[k] = (face, ub[1][k] + 1.0) if side > 0 else (ub[0][k] - 1.0, face)
++                cut = cq.Solid.makeBox(*(a1 - a0), cq.Vector(*a0))
++                union = union.cut(cut).clean()
++                v, c = mass_props(union)
++                m = np.zeros(3)
++                m[k] = side
++                # the cut's sketch: the box's face normal to m on its lower side (along m)
++                fc = [f for f in cut.Faces() if f.geomType() == "PLANE"
++                      and np.allclose(np.array(f.normalAt().toTuple()), -m, atol=1e-9)]
++                lo_ = (face if side > 0 else -face)
++                entries.append(dict(p=None, name=f"Trim {'+-'[side < 0]}{swgen.AX[k]}", op="cut", volume=v,
++                                    com=np.array(c), before=before, faces=fc, lo=lo_, hi=lo_ + past + 1.0,
++                                    normal=m))
++                before = np.array(c)
++
++    # ---- first plate: FEATURES (built along its own axis) ----
++    e0 = entries[0]
++    k = axis_of(e0["p"])
++    R0, back = swgen.BUILD_FRAME[k]
++    R0 = np.asarray(R0, float)
++    ia, ja = [m for m in range(3) if m != k]
++    lo0, hi0 = e0["lo"], e0["hi"]                # the plate normal is +k (slabs are sign-normalized)
++    loops0 = _loops_2d(e0["faces"], np.eye(3)[[ia, ja, k]], nd)
++    plans0, full0 = _plans(loops0)
++    allp = np.array([q for lp in loops0 for e in lp for q in e[1:] if np.ndim(q) == 1])
++    bbu = union.BoundingBox()
++    size = float(np.linalg.norm([bbu.xlen, bbu.ylen, bbu.zlen]))
++    n_cut = sum(e["op"] == "cut" for e in entries)
++    L = [f'"""{name}: SolidWorks feature tree generated by stl2cad (exact mode, plates).', "",
++         f"Builds the part in SolidWorks through its API: {len(plates)} Extruded Boss feature(s), one per plate"
++         + (f", then {n_cut} Extruded Cut feature(s) that trim it to its box" if n_cut else "") + ".",
++         "The first plate is sketched on the Front Plane; for every other feature the body is turned",
++         "(Move/Copy Body) so the plate normal is z, the plate is sketched and extruded, and the body is turned",
++         "back. After every feature and every turn the volume and centre of mass are checked. Units: mm.", "",
++         "Needs: Windows, SolidWorks, Python with pywin32 (pip install pywin32).",
++         f"Run:   python {name}.py [C:\\\\path\\\\part.SLDPRT]", '"""', "",
++         f"AXIS_I, AXIS_J = {ia}, {ja}           # model axes of the sketch coordinates (a, b) of the first plate",
++         'PLANE_NAME = "Front Plane"', "PLANE_INDEX = 0",
++         f"ROT = {[list(map(float, r)) for r in R0]}",
++         f"ROT_BACK = {tuple(back)}",
++         f"FINAL_CENTROID = {t3(e0['com'])}   # after the first plate, STL frame, mm",
++         "ROUND_DIGITS = 3                # significant digits of the dimensions, set after the checks (0: as fitted)",
++         f"SIZE = {swgen._f(size, 3)}",
++         f"HELPER_AB = ({swgen._f(allp[:, 0].min() - 10, 3)}, {swgen._f(allp[:, 1].min() - 10, 3)})", "",
++         "# ---- first plate: sketch loops (a, b in mm), levels along its axis, expected volume (mm^3) ----",
++         "FEATURES = [",
++         "    dict(",
++         f'        name="{e0["name"]} {swgen.AX[k]} {e0["lo"]:.4g} to {e0["hi"]:.4g}", op="add", '
++         f"lo={swgen._f(lo0, nd)}, hi={swgen._f(hi0, nd)}, volume={e0['volume']:.4f}, "
++         f"centroid={t3(R0 @ e0['com'])}, holes=False,",
++         f'        expect="{"fully defined" if full0 else "under defined"}",',
++         "        plans=" + repr(swgen._round_plans(plans0)) + ",", "        loops=["]
++    for lp in loops0:
++        L.append("        " + swgen._loop_code(_Loop(lp), max(nd, 9)) + ",")
++    L += ["        ],", "    ),", "]", "", "CYLINDERS = []", "REVOLVES = []", "REV_TURN = None", "REV_DONE = None",
++          "CUTS = []", "",
++          "# ---- other plates and the trim cuts: the body is turned so the plate normal is z (turns: axis, angle,",
++          "# centre of mass after the turn on the way in, and after undoing it on the way out) ----",
++          "XCUTS = ["]
++    for e in entries[1:]:
++        turns, R = turns_to_z(e["normal"])
++        loops = _loops_2d(e["faces"], R, nd)
++        plans, full = _plans(loops)
++        P = np.array([q for lp in loops for ed in lp for q in ed[1:] if np.ndim(q) == 1])
++        tl, Rk = [], np.eye(3)
++        Rs = []
++        for ax, ang in turns:
++            Rk = swgen._rot(ax, ang) @ Rk
++            Rs.append(Rk.copy())
++        for j, (ax, ang) in enumerate(turns):
++            turned = Rs[j] @ e["before"]
++            back_ = (Rs[j - 1] @ e["com"]) if j > 0 else e["com"]
++            tl.append(f"dict(axis={ax}, angle={ang!r}, turned={t3(turned)}, back={t3(back_)})")
++        L += ["    dict(",
++              f'        name="{e["name"]}", op="{e["op"]}", axis=None, angle=0.0, lo={swgen._f(e["lo"], nd)}, '
++              f'hi={swgen._f(e["hi"], nd)}, volume={e["volume"]:.4f}, turn_in=True, turn_out=True,',
++              "        turns=[" + ", ".join(tl) + "],",
++              f"        centroid={t3(R @ e['com'])}, holes=False,",
++              f"        helper=({swgen._f(P[:, 0].min() - 10, 3)}, {swgen._f(P[:, 1].min() - 10, 3)}),",
++              f'        expect="{"fully defined" if full else "under defined"}",',
++              "        plans=" + repr(swgen._round_plans(plans)) + ",", "        loops=["]
++        for lp in loops:
++            L.append("        " + swgen._loop_code(_Loop(lp), max(nd, 9)) + ",")
++        L += ["        ],", "    ),"]
++    L += ["]", "BLENDS = []"]
++    return "\n".join(L) + "\n" + swgen._RUNTIME
+-- 
+2.43.0
+
