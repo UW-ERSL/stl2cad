@@ -22,6 +22,11 @@ Usage (from to/testbed/):  python run_stl2cad.py DIR [--jobs N] [--timeout S] [-
 import argparse, glob, json, os, re, subprocess, sys, time
 from collections import Counter, defaultdict
 
+# one BLAS thread per process (inherited by the stl2cad runs): with --jobs N each process otherwise starts
+# one thread per core, and OpenBLAS runs out of memory for its buffers
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
+
 EXACT = 1e-6            # relative: volume, area; of the diagonal: bounding box, centre
 MATCH = 1e-3
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
