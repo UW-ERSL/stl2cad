@@ -149,8 +149,8 @@ def main():
     done = {r['case'] for r in rows}
     cases = []
     for t in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True)):
-        c = os.path.dirname(t)
-        rel = os.path.relpath(c, a.dir).replace(os.sep, '/')
+        c = os.path.abspath(os.path.dirname(t))                # stl2cad runs from the repository root
+        rel = os.path.relpath(c, os.path.abspath(a.dir)).replace(os.sep, '/')
         tr = json.load(open(t))
         if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only):
             cases.append((c, rel, a.timeout))
