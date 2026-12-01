@@ -12,7 +12,7 @@ Clear cases only, as a person would label them at a glance:
   - members that do not share a node stay at least 4 rod radii apart.
 truth.json lists the members by kind with their volume shares, for a later structure layer.
 
-Usage (from the repository root):  python -m to2cad.testbed.gen_hybrid [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: data/generated/hybrid;
+Usage (from the repository root):  python -m to2cad.testbed.gen_hybrid [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated/hybrid;
                            cases OUT/TEMPLATE/TEMPLATE_SEED/ with _envelope.stl, _design.stl, .step, _cad.py, truth.json)
 """
 import argparse, json, math, os, sys
@@ -253,7 +253,7 @@ TEMPLATES = [('plate_rods', t_plate_rods, ['plate', 'rod']),
              ('truss_arches', t_truss_arches, ['rod', 'curved rod'])]
 
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'hybrid')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'hybrid')
 
 
 def build(name, fn, kinds, seed, attempts=range(12)):

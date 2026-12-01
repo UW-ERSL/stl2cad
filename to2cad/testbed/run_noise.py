@@ -7,12 +7,12 @@ Noise variants (per_t: elements across the thinnest member; sigma: filter, in el
   coarse   per_t 2, sigma 1.0
   wide     per_t 5, sigma 1.5 (heavy rounding)
   rotated  as base, then rotation 1 of run_classify
-The noisy STLs are cached in data/generated/noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
+The noisy STLs are cached in data/exact-generated/noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
 A model passes when every variant gives its type (and direction / patterns as in run_classify); stepped (2) and
 continuous (3) height fields count as one family (a TO filter turns each step into a ramp; see classify.STEPPED),
 and a variant with the other one is marked with "~".
 
-Usage (from the repository root):  python -m to2cad.testbed.run_noise [MODEL ...]      writes noise_report.txt beside the models
+Usage (from the repository root):  python -m to2cad.testbed.run_noise [MODEL ...]      writes noise_report.txt in the models' mirror under out/
 """
 import glob, json, os, sys, time
 import numpy as np
@@ -22,7 +22,7 @@ from to2cad.to import classify
 from to2cad.testbed import tonoise
 from to2cad.testbed.run_classify import rotation, pattern_ok
 
-EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')
+EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
 NOISY = os.path.join(EXACT, '..', 'noisy')
 VARIANTS = [('base', dict(), None), ('iso 0.4', dict(iso=0.4), None), ('iso 0.6', dict(iso=0.6), None),
             ('coarse', dict(per_t=2, sigma=1.0), None), ('wide', dict(per_t=5, sigma=1.5), None),
@@ -88,7 +88,9 @@ def main():
                 m = '    %-8s -> %2d  %s  patterns %s' % (x[0], x[1], x[3], x[4])
                 print(m, flush=True)
                 out.append(m)
-    open(os.path.join(EXACT, 'noise_report.txt'), 'w').write(
+    from to2cad.paths import out_for
+    os.makedirs(out_for(EXACT), exist_ok=True)
+    open(os.path.join(out_for(EXACT), 'noise_report.txt'), 'w').write(
         'variants: ' + ', '.join(v[0] for v in VARIANTS) + '\n' + '\n'.join(out) + '\n')
 
 

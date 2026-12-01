@@ -30,10 +30,11 @@ A case folder holds the envelope STL (the design domain, *_envelope.stl) and the
      shares of the segment kinds: rod frame (4), curved rods (5), plates (3), shells (6), solid mass (7), or a
      hybrid of those with share >= HYBRID_SHARE.
 
-Outputs in CASE/results/: analysis.json, analysis.txt, labels.npz (voxel segment labels, frame, grid).
+Outputs in the case's output folder (out/to-casestudies/..., see to2cad.paths)/: analysis.json, analysis.txt, labels.npz (voxel segment labels, frame, grid).
 Usage (from the repository root):  python -m to2cad.to.analyze CASE_DIR [CASE_DIR ...] [--res 300]
-                   python -m to2cad.to.analyze --all data/casestudies
+                   python -m to2cad.to.analyze --all data/to-casestudies
 """
+from to2cad.paths import out_for
 import argparse, glob, json, math, os, sys, time
 import numpy as np
 from scipy import ndimage as ndi
@@ -778,7 +779,7 @@ def analyze(case, res=RES, log=print):
                volume_fraction=round(float(V.sum() / D.sum()), 3), cleanup=clean, symmetry=sym,
                tests=tests, route=rt, retained=dict(share=round(float(K.sum() / V.sum()), 3), window=kw),
                segments=segs, part_class=cls, reason=why, seconds=round(time.time() - t0, 1))
-    od_ = os.path.join(case, 'results')
+    od_ = os.path.join(out_for(case))
     os.makedirs(od_, exist_ok=True)
     with open(os.path.join(od_, 'analysis.json'), 'w') as f:
         json.dump(rep, f, indent=1)

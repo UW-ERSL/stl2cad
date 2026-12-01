@@ -6,12 +6,12 @@ Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
   NAME.step                  the exact part
   truth.json                 type number, name, regions, parameters
 
-Usage (from the repository root):  python -m to2cad.testbed.exact_models [OUT]       (default data/generated/regression)
+Usage (from the repository root):  python -m to2cad.testbed.exact_models [OUT]       (default data/exact-generated/regression)
 """
 import json, math, os, sys
 import cadquery as cq
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
 
 TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
          7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}   # lattices: out of scope

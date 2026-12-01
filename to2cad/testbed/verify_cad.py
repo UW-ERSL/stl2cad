@@ -14,14 +14,14 @@ NumPy and trimesh (never the generators), with fresh globals for each script:
              both ways (the facets of either may lie up to the export's chord error from the true surface);
              <id>_envelope.stl has the bounding box of the script's envelope, tessellated the same way, to STL_TOL.
 
-A case passes when all three hold. Results are appended to ROOT/verify_results.jsonl (an interrupted run resumes;
---redo starts over), and a summary with the failures is printed and written to ROOT/verify_report.txt.
+A case passes when all three hold. Results are appended to OUT/verify_results.jsonl (OUT: the mirror of ROOT under out/) (an interrupted run resumes;
+--redo starts over), and a summary with the failures is printed and written to OUT/verify_report.txt.
 
-Usage (from the repository root):  python -m to2cad.testbed.verify_cad [ROOT] [--jobs N] [--redo]     (ROOT: data/generated)
+Usage (from the repository root):  python -m to2cad.testbed.verify_cad [ROOT] [--jobs N] [--redo]     (ROOT: data/exact-generated)
 """
 import argparse, glob, json, os, sys, time, traceback
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated')
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
 STEP_TOL = 1e-6         # relative volume and face-area difference, STEP read back against the script's part
 STL_TOL = 0.01          # mm: distance between the design STL and the script's part, same tessellation
 N_SAMPLE = 3000         # points sampled on each surface
@@ -119,7 +119,9 @@ def report(root, rows):
                  'step %s, stl %.4f mm, envelope %.4f mm' % (step_text(r), r.get('stl_dist', -1),
                                                             r.get('envelope_dist', -1))))
     text = '\n'.join(L) + '\n'
-    open(os.path.join(root, 'verify_report.txt'), 'w').write(text)
+    from to2cad.paths import out_for
+    os.makedirs(out_for(root), exist_ok=True)
+    open(os.path.join(out_for(root), 'verify_report.txt'), 'w').write(text)
     print(text)
 
 
@@ -129,7 +131,9 @@ def main():
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--redo', action='store_true')
     a = ap.parse_args()
-    res = os.path.join(a.root, 'verify_results.jsonl')
+    from to2cad.paths import out_for
+    os.makedirs(out_for(a.root), exist_ok=True)
+    res = os.path.join(out_for(a.root), 'verify_results.jsonl')
     if a.redo and os.path.exists(res):
         os.remove(res)
     rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []

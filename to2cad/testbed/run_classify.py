@@ -7,8 +7,8 @@ voxel resolution 150 and 300 (classify.RES is 200). A case passes when every var
 exact input decided by a feature-count route, a type whose route has no more features than a valid route of the
 truth's type (marked r).
 
-Usage (from the repository root):  python -m to2cad.testbed.run_classify [DIR ...]      (default data/generated/regression)
-Writes classify_report.txt in the first DIR.
+Usage (from the repository root):  python -m to2cad.testbed.run_classify [DIR ...]      (default data/exact-generated/regression)
+Writes classify_report.txt in the mirror under out/ of the first DIR.
 """
 import glob, json, math, os, sys, time
 import numpy as np
@@ -74,7 +74,7 @@ def run(case, truth):
 
 
 def main():
-    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')]
+    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')]
     out = []
     for d in dirs:
         for f in sorted(glob.glob(os.path.join(d, '**', 'truth.json'), recursive=True)):
@@ -94,7 +94,9 @@ def main():
                     print(m, flush=True)
                     out.append(m)
     hdr = 'variants: ' + ', '.join(v[0] for v in VARIANTS)
-    open(os.path.join(dirs[0], 'classify_report.txt'), 'w').write(hdr + '\n' + '\n'.join(out) + '\n')
+    from to2cad.paths import out_for
+    os.makedirs(out_for(dirs[0]), exist_ok=True)
+    open(os.path.join(out_for(dirs[0]), 'classify_report.txt'), 'w').write(hdr + '\n' + '\n'.join(out) + '\n')
 
 
 if __name__ == '__main__':

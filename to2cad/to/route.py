@@ -1,6 +1,6 @@
 """Route a case to the reconstruction method that applies to it, or flag it as having none.
 
-Reads CASE/results/analysis.json (analyze.py: frame, grid, symmetry, route, part class) and the case's two STLs.
+Reads the case's output folder (out/to-casestudies/..., see to2cad.paths)/analysis.json (analyze.py: frame, grid, symmetry, route, part class) and the case's two STLs.
 
   extrude (class 1)        plates        run_plates.py
   height field (2a, 2b)    heightfield   run_plates.py --mode heightfield
@@ -19,11 +19,12 @@ Planar-truss test (what truss2d.fit assumes):
              within FACE_R x r + one voxel of a box face plane
 
 The voxel grid is analyze's (pitch = diagonal / 300), so every length above is relative to the part.
-Writes CASE/results/route.json. Units for the commands: m when the domain diagonal is below 1, else in
+Writes the case's output folder (out/to-casestudies/..., see to2cad.paths)/route.json. Units for the commands: m when the domain diagonal is below 1, else in
 (a guess from the size; check it).
 
-Usage (from the repository root):  python -m to2cad.to.route CASE [CASE ...]      python -m to2cad.to.route --all data/casestudies
+Usage (from the repository root):  python -m to2cad.to.route CASE [CASE ...]      python -m to2cad.to.route --all data/to-casestudies
 """
+from to2cad.paths import out_for
 import argparse, glob, json, os, sys
 import numpy as np
 from scipy import ndimage as ndi
@@ -82,7 +83,7 @@ def truss_test(case, rep):
 
 
 def route_case(case):
-    rep = json.load(open(os.path.join(case, 'results', 'analysis.json')))
+    rep = json.load(open(os.path.join(out_for(case), 'analysis.json')))
     fd, ft = analyze.find_pair(case)
     units = 'm' if np.linalg.norm(rep['domain']['size']) < 1 else 'in'
     rt, cls = rep['route']['route'], rep['part_class']
@@ -105,7 +106,7 @@ def route_case(case):
                             '(to2cad.cli) and hubs; not tested for applicability')
         else:
             out.update(route='none', note='no reconstruction method applies (part class %s)' % cls)
-    json.dump(out, open(os.path.join(case, 'results', 'route.json'), 'w'), indent=1)
+    json.dump(out, open(os.path.join(out_for(case), 'route.json'), 'w'), indent=1)
     return out
 
 
@@ -124,7 +125,7 @@ def main():
     a = ap.parse_args()
     cases = a.case or analyze.find_cases(a.all)
     for c in cases:
-        if not os.path.exists(os.path.join(c, 'results', 'analysis.json')):
+        if not os.path.exists(os.path.join(out_for(c), 'analysis.json')):
             print('%s: no analysis.json (run analyze.py first)' % c)
             continue
         print(report(os.path.relpath(c, a.all) if a.all else c, route_case(c)))

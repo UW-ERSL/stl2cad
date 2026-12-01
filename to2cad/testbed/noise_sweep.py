@@ -13,7 +13,7 @@ import argparse, glob, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 
 
-EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'generated', 'regression')
+EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
 BASE = dict(per_t=3, sigma=0.8, iso=0.5, taubin=10, noise=0.1, n_debris=0)
 SWEEP = [('per_t', [6, 4, 3, 2.5, 2, 1.5]), ('sigma', [0.5, 1.0, 1.5, 2.0, 2.5]),
          ('iso', [0.3, 0.4, 0.5, 0.6, 0.7]), ('noise', [0.0, 0.1, 0.2, 0.3])]
@@ -66,7 +66,9 @@ def main():
     L += ['', 'failures:'] + ['  %-20s %s %-4s -> %2d  %s' % (os.path.basename(c), k, v, t, why[:110])
                               for (c, k, v), (t, why) in sorted(res.items())
                               if fam(t, t) != fam(truth[c], truth[c])]
-    open(os.path.join(EXACT, 'noise_sweep.txt'), 'w').write('\n'.join(L) + '\n')
+    from to2cad.paths import out_for
+    os.makedirs(out_for(EXACT), exist_ok=True)
+    open(os.path.join(out_for(EXACT), 'noise_sweep.txt'), 'w').write('\n'.join(L) + '\n')
     print('\n'.join(L))
 
 

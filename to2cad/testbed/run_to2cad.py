@@ -3,7 +3,8 @@ compare the rebuilt solid with the case's own CAD.
 
 For each case folder below DIR (a truth.json with a step file), in its own process with a time limit:
 
-  1. to2cad (exact mode, units mm) reads <id>_design.stl and writes into <case>/results/:
+  1. to2cad (exact mode, units mm) reads <id>_design.stl and writes into OUT/<case>/ (OUT: the mirror of DIR under
+     out/, or --out):
      <id>_exact.step, <id>_exact.py (CadQuery script, verified by to2cad), <id>_solidworks.py (SolidWorks
      feature tree, checked on the CadQuery stand-in of the SolidWorks API) and <id>_exact_report.txt;
   2. the rebuilt STEP is compared with the case's STEP (the generator's CAD): volume and area, integrated to
@@ -13,11 +14,11 @@ A case is `exact` when volume and area agree to EXACT (relative) and box and cen
 (the same B-rep), `match` when they agree to MATCH (the dimensions are recovered to about the STL's facet
 accuracy: the STL is written with 0.02 mm chord error and to2cad snaps to clean values within its tolerance),
 `wrong` otherwise, `rejected` when to2cad's own acceptance check (distance and volume against the STL)
-refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to DIR/to2cad_results.jsonl (an interrupted run resumes;
+refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
-Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report]
-   DIR: data/generated/basic, data/generated/hybrid or data/generated/regression
+Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--out OUT]
+   DIR: data/exact-generated/basic, data/exact-generated/hybrid or data/exact-generated/regression
 """
 import argparse, glob, json, os, re, subprocess, sys, time
 from collections import Counter, defaultdict
@@ -80,10 +81,9 @@ def parse_report(text):
 
 
 def one(job):
-    case, rel, timeout = job
+    case, rel, timeout, res = job
     tr = json.load(open(os.path.join(case, 'truth.json')))
     base = tr['step'][:-len('.step')]
-    res = os.path.join(case, 'results')
     out = dict(case=rel, generator=tr.get('generator', base), type=tr.get('type'))
     t0 = time.time()
     cmd = [sys.executable, '-m', 'to2cad.cli', os.path.join(case, base + '_design.stl'), '--units', 'mm',
@@ -153,15 +153,19 @@ def main():
     ap.add_argument('--timeout', type=int, default=900, help='seconds per case')
     ap.add_argument('--redo', action='store_true'); ap.add_argument('--report', action='store_true')
     ap.add_argument('--only', nargs='*', help='generators to run')
+    ap.add_argument('--out', help='output folder (default: the mirror of DIR under out/, see to2cad.paths)')
     a = ap.parse_args()
-    res = os.path.join(a.dir, 'to2cad_results.jsonl')
+    from to2cad.paths import out_for
+    od = a.out or out_for(a.dir)
+    os.makedirs(od, exist_ok=True)
+    res = os.path.join(od, 'to2cad_results.jsonl')
     rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
     if a.redo:                                   # with --only, the other generators' rows are kept
         rows = [r for r in rows if a.only and r.get('generator') not in a.only]
         with open(res, 'w') as f:
             f.writelines(json.dumps(r) + '\n' for r in rows)
     if a.report:
-        return report(rows, os.path.join(a.dir, 'to2cad_report.txt'))
+        return report(rows, os.path.join(od, 'to2cad_report.txt'))
     done = {r['case'] for r in rows}
     cases = []
     for t in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True)):
@@ -169,7 +173,7 @@ def main():
         rel = os.path.relpath(c, os.path.abspath(a.dir)).replace(os.sep, '/')
         tr = json.load(open(t))
         if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only):
-            cases.append((c, rel, a.timeout))
+            cases.append((c, rel, a.timeout, os.path.join(od, rel)))
     print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     from multiprocessing import Pool
     with Pool(a.jobs, maxtasksperchild=20) as p, open(res, 'a') as f:
@@ -181,7 +185,7 @@ def main():
                   flush=True)
             if i % 50 == 0:
                 report(rows)
-    report(rows, os.path.join(a.dir, 'to2cad_report.txt'))
+    report(rows, os.path.join(od, 'to2cad_report.txt'))
 
 
 if __name__ == '__main__':

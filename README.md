@@ -233,15 +233,26 @@ union (`manifold3d`).
       solidworks/           SolidWorks scripts; mock/ is the CadQuery stand-in for the SolidWorks API
       to/                   TO classifier and TO reconstruction (skeleton, members, hubs, plates, height fields)
       testbed/              generators, batch runners (run_to2cad, run_random, verify_cad, regression), reports
-    data/real/              real parts: <name>/<name>_design.stl, _envelope.stl, part.json (units), results/
-    data/casestudies/       TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, <study>.prj
-    data/generated/         generated test sets (not in git)
+    data/                   inputs only
+      exact-generated/      generated test sets, <set>/<type>/<case>/ (design STL, envelope, true STEP and
+                            CadQuery script, truth.json; not in git)
+      exact-real/           real parts: <part>/<part>_design.stl, _envelope.stl, part.json (units)
+      to-casestudies/       TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, .prj
+    out/                    outputs, in the same layout as data/ (to2cad/paths.py):
+      exact-generated/      <set>/<type>/<case>/ STEP, scripts, report, log; <set>/to2cad_results.jsonl
+      exact-real/           <part>/ STEP, scripts, report, log; logs/ of earlier runs, including runs in SolidWorks
+      to-casestudies/       <study>/[<case>/] analysis, classification, route, TO models and scripts
+
+The earlier results of the real parts and case studies are tracked in git under out/; a new run
+overwrites them, so git diff shows what changed. Other outputs under out/ are not tracked.
 
 Batch runs, from the repository root:
 
-    python -m to2cad.testbed.regression out/reg --jobs 12          real parts (data/real)
-    python -m to2cad.testbed.run_to2cad data/generated/basic --jobs 12 [--only extrude ...]
-    python -m to2cad.testbed.gen_random data/generated/basic --jobs 12
+    python -m to2cad.testbed.regression --jobs 12                   real parts -> out/exact-real
+    python -m to2cad.testbed.gen_random data/exact-generated/basic --jobs 12
+    python -m to2cad.testbed.run_to2cad data/exact-generated/basic --jobs 12 [--only extrude ...]
+                                                                    -> out/exact-generated/basic
+    python -m to2cad.testbed.sw_regression --generate               in SolidWorks -> out/sw
 
 ## Test results
 

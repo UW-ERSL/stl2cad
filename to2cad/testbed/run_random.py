@@ -1,7 +1,7 @@
 """Classify the randomized test models (gen_random.py) once each, in a random rotation (seeded by the case's flat-layout name, rot_key),
-and compare with truth.json. Results are appended to DIR/random_results.jsonl, so an interrupted run resumes.
+and compare with truth.json. Results are appended to OUT/random_results.jsonl (OUT: the mirror of DIR under out/), so an interrupted run resumes.
 
-Usage (from the repository root):  python -m to2cad.testbed.run_random DIR [--jobs N]     (DIR: data/generated/basic or .../hybrid; nested or flat)
+Usage (from the repository root):  python -m to2cad.testbed.run_random DIR [--jobs N]     (DIR: data/exact-generated/basic or .../hybrid; nested or flat)
        python -m to2cad.testbed.run_random DIR --report        (summary by generator, list of failures)
 """
 import argparse, glob, json, math, os, sys, zlib
@@ -60,7 +60,8 @@ def right(r):
 
 
 def report(d):
-    rows = [json.loads(l) for l in open(os.path.join(d, 'random_results.jsonl'))]
+    from to2cad.paths import out_for
+    rows = [json.loads(l) for l in open(os.path.join(out_for(d), 'random_results.jsonl'))]
     for r in rows:                           # accepts recorded after the run
         tr = json.load(open(os.path.join(d, r['case'], 'truth.json')))
         r['accept'] = tr.get('accept', [])
@@ -95,7 +96,7 @@ def report(d):
         if not right(r):
             lines.append('  %-22s -> %s  %s' % (r['case'], r['found'], r['reason']))
     txt = '\n'.join(lines)
-    open(os.path.join(d, 'random_report.txt'), 'w').write(txt + '\n')
+    open(os.path.join(out_for(d), 'random_report.txt'), 'w').write(txt + '\n')
     print(txt)
 
 
@@ -108,7 +109,9 @@ def main():
     a = ap.parse_args()
     if a.report:
         return report(a.dir)
-    res = os.path.join(a.dir, 'random_results.jsonl')
+    from to2cad.paths import out_for
+    os.makedirs(out_for(a.dir), exist_ok=True)
+    res = os.path.join(out_for(a.dir), 'random_results.jsonl')
     if a.redo and os.path.exists(res):
         keep = [l for l in open(res) if json.loads(l)['generator'] not in a.redo]
         open(res, 'w').writelines(keep)

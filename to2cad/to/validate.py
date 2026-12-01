@@ -16,8 +16,9 @@ The TO is scaled to the model's units: the factor among 1, 1000 (m to mm), 25.4 
 whose diagonal is nearest to the model's. Both are compared in the coordinates they were written in.
 
 Usage (from the repository root):  python -m to2cad.to.validate MODEL.step TO.stl [--standin NAME_standin.log]
-                   python -m to2cad.to.validate --all data/casestudies      (every results/*.step; writes validation.json)
+                   python -m to2cad.to.validate --all data/to-casestudies      (every *.step in each case's output folder; writes validation.json there)
 """
+from to2cad.paths import out_for
 import argparse, glob, json, os, re, sys
 import numpy as np
 from scipy import ndimage as ndi
@@ -122,8 +123,8 @@ def report(r):
 
 
 def case_models(case):
-    """The models in CASE/results (STEP files named like the case's outputs; out_* folders excluded)."""
-    return sorted(glob.glob(os.path.join(case, 'results', '*.step')))
+    """The models in the case's output folder (STEP files named like the case's outputs; out_* folders excluded)."""
+    return sorted(glob.glob(os.path.join(out_for(case), '*.step')))
 
 
 def main():
@@ -146,7 +147,7 @@ def main():
             r = validate(m, f, log, a.res)
             print('%s: %s' % (os.path.relpath(case, a.all), report(r)))
             out.append(r)
-        json.dump(out, open(os.path.join(case, 'results', 'validation.json'), 'w'), indent=1)
+        json.dump(out, open(os.path.join(out_for(case), 'validation.json'), 'w'), indent=1)
 
 
 if __name__ == '__main__':
