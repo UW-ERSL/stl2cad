@@ -18,6 +18,7 @@ import numpy as np
 from to2cad.core import Result
 
 AX = "xyz"
+SQUARE = 1e-3        # x tol: a line this close to horizontal or vertical is made exactly so
 SNAP_MOVED = 0.05      # as in prism25: a snapped profile farther than this x tol from the mesh is compared with the unsnapped one
 
 
@@ -136,6 +137,26 @@ def _profile(loops, tol, log, UV=None):
     return out, pts
 
 
+def _square(L, eps):
+    """The loop with every line within eps of horizontal or vertical made exactly so (its two ends moved to
+    their mean coordinate, with the ends of the neighbouring edges that share them). The vertex-exact fit
+    leaves such lines off by about 1e-5 mm; SolidWorks cannot dimension an extent that small."""
+    E = [[e[0]] + [np.array(q, float) if np.ndim(q) else q for q in e[1:]] for e in L.edges]
+    for k in (0, 1):                                  # 0: vertical lines (x equal), 1: horizontal (y equal)
+        for e in E:
+            if e[0] != "line":
+                continue
+            p, q = e[1], e[2]
+            if 0 < abs(p[k] - q[k]) < eps:
+                old, m = (p[k], q[k]), 0.5 * (p[k] + q[k])
+                for f in E:                           # every end point at p or q (shared with neighbours)
+                    for i in (1, len(f) - 1) if f[0] != "circle" else ():
+                        if any(np.allclose(f[i], r) for r in (p, q)) and f[i][k] in old:
+                            f[i] = f[i].copy()
+                            f[i][k] = m
+    return type(L)([tuple(e) for e in E], L.area)
+
+
 def _solid(loops, c, d, e1):
     """Revolve the profile loops (u, v) about the axis (c, d): the outer loop(s) less the inner."""
     import cadquery as cq
@@ -201,6 +222,7 @@ def reconstruct(mesh, tol, log=print):
         if prof is None:
             continue
         L0, pts = prof
+        L0 = [_square(x, SQUARE * tol) for x in L0]
         import copy
         L = snap_loops(copy.deepcopy(L0), pts, tol, log=log)
         try:
