@@ -85,18 +85,6 @@ def _best_rate(theta, z, sign, w_max):
     return best[1], best[0]
 
 
-def _peaks(h, frac=0.25):
-    """Local maxima of a circular histogram above frac x the highest."""
-    nb = len(h)
-    hs = np.convolve(np.r_[h[-3:], h, h[:3]], np.ones(7) / 7, mode="same")[3:-3]
-    thr = frac * hs.max()
-    out = []
-    for i in range(nb):
-        if hs[i] >= thr and hs[i] >= hs[i - 1] and hs[i] > hs[(i + 1) % nb]:
-            out.append(i)
-    return out, hs
-
-
 class Helices:
     """The fitted model: wires on helices about one axis."""
 

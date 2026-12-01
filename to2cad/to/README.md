@@ -26,8 +26,7 @@ default 4), `--radii N` (global corner radii; 0 = one per corner; default from t
 `--fillet R` (radius on re-entrant edges where plates meet, default 1 mm), `--fit-only`.
 
 Outputs in the current folder: NAME_solidworks.py, NAME.py and NAME.step (reference), NAME_standin.log,
-NAME_sections.png. `run_all.sh` runs the pairs in models/to and copies the SolidWorks scripts to
-models/to/sw_scripts/.
+NAME_sections.png.
 
 Limits: plates are flat and axis-aligned; material at plate junctions (thickened nodes) is not modelled;
 a TO section that does not reach the original outline is not handled; TO-only input (case 1) is not handled.
@@ -331,7 +330,7 @@ The height-field test (`analyze.constraint_tests`) requires a flat base (or mid-
 column ends within 2 voxels of their median. Along a TO direction the domain's faces are oblique, and a corner of
 wall plates on them was anchored to the domain without having a base.
 
-Real parts (`data/exact-real/`, 47; `testbed/reports/realparts_vs_to2cad.txt`, beside to2cad's routes in each part's `results/`, which
+Real parts (`data/exact-real/`, 47; `out/reports/realparts_vs_stl2cad.txt`, beside to2cad's routes in `out/exact-real/<part>/`, which
 `testbed/exact_routes.py` reads): rook revolve + 6 slots (7 features), Gear extrude + 2 cuts, Knuckle extrude +
 1 boss + 2 holes, flange 5 steps, StepBlock extrude + 1 pocket. No valid route: slottedBlock, snapring (revolved
 grooves too small to fit to 0.97), topcover (thin revolved cone boss); these keep the TO decision.
@@ -344,7 +343,7 @@ smoothed over one element, marching cubes at an iso level, Taubin smoothing, opt
 `run_noise.py` classifies 6 noise variants of every exact model (base: per_t 3, filter 0.8 element, iso 0.5, noise
 0.1, debris; iso 0.4; iso 0.6; coarse: per_t 2, filter 1.0; wide: per_t 5, filter 1.5; rotated). Stepped (2) and
 continuous (3) height fields count as one family: the filter turns each step into a ramp, and on slender members
-the two overlap. `noise_sweep.py` varies one parameter at a time. Reports: `testbed/reports/`.
+the two overlap. `noise_sweep.py` varies one parameter at a time. Reports of earlier runs: `out/reports/`.
 
 Result (2026-11-28): every variant except "coarse" passes on all 20 models; "coarse" fails on the rod frame, curved
 rods, flanges and hybrid (members of 2 elements blur into mass) and on the ribs' copy count. Sweep, with the other

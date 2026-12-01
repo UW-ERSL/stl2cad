@@ -16,7 +16,6 @@ AX = "xyz"
 SNAP_MOVED = 0.05         # snapped fit farther than this x tol from the mesh (either way): the unsnapped fit is tried
 TANGENT_DEG = 15.0        # a junction whose facets turn less than this is a tangent one
 _RULES = dict(refine=True, shallow=True, arc3=True)   # profile-fit rules; _try_axis sets them
-_KEEP_FAILED = [False]     # debugging: return the 2.5D model even when its checks fail
 
 
 # ----------------------------------------------------------------------------- detection
@@ -502,13 +501,6 @@ def _full_circle(P, tol):
     if abs(abs(a[-1] - a[0]) - 2 * np.pi) > 0.2:     # the loop goes once around the centre
         return None
     return dict(c=c, r=r)
-
-
-def ellipse_points(c, a, b, ang, n):
-    t = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    u = np.array([np.cos(ang), np.sin(ang)])
-    v = np.array([-u[1], u[0]])
-    return np.asarray(c) + np.outer(a * np.cos(t), u) + np.outer(b * np.sin(t), v)
 
 
 def _ellipse_dist(P, c, a, b, ang):
@@ -1336,18 +1328,6 @@ def consolidate(loops, tol):
     return out
 
 
-def _same_section(A, B, tol):
-    """Two raw sections (lists of polylines) describe the same region."""
-    if len(A) != len(B):
-        return False
-    from scipy.spatial import cKDTree
-    pa = np.vstack([p for _, p in A])
-    pb = np.vstack([p for _, p in B])
-    da, _ = cKDTree(pb).query(pa)
-    db, _ = cKDTree(pa).query(pb)
-    return max(da.max(), db.max()) < 2 * tol
-
-
 # ----------------------------------------------------------------------------- solids
 def _wire(loop, k, z):
     import cadquery as cq
@@ -1372,27 +1352,6 @@ def _wire(loop, k, z):
         else:
             es.append(cq.Edge.makeThreePointArc(V(e[1]), V(e[2]), V(e[3])))
     return cq.Wire.assembleEdges(es)
-
-
-def _faces(loops, k, z):
-    """Planar faces from loops: each outer loop (largest first) takes the loops it contains."""
-    import cadquery as cq
-    from matplotlib.path import Path
-    order = sorted(range(len(loops)), key=lambda m: -abs(loops[m][1].area))
-    pts = {m: loops[m][0] for m in order}
-    depth = {}
-    for m in order:
-        depth[m] = sum(1 for o in order if o != m and abs(loops[o][1].area) > abs(loops[m][1].area)
-                       and Path(pts[o]).contains_point(pts[m][0]))
-    faces = []
-    for m in order:
-        if depth[m] % 2:
-            continue
-        inner = [o for o in order if depth[o] == depth[m] + 1 and Path(pts[m]).contains_point(pts[o][0])]
-        outer_w = _wire(loops[m][1], k, z)
-        inner_w = [_wire(loops[o][1], k, z) for o in inner]
-        faces.append((cq.Face.makeFromWires(outer_w, inner_w), m, inner))
-    return faces
 
 
 def _distance_check(shape, mesh, n=4000, seed=0):
@@ -1775,9 +1734,7 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
     # the two-way distance is the real test: every mesh vertex within 1.5 tol of the model, the
     # model within 4 tol of the mesh (chord sag of the facets plus fitting error). The volume
     # differs by the sag of the facets (1.2 % on a thin gear ring), so it is only a gross check.
-    if _KEEP_FAILED[0]:
-        pass
-    elif not (valid and vol_err < 0.03 and dmax < 1.5 * tol and dback < 4 * tol):
+    if not (valid and vol_err < 0.03 and dmax < 1.5 * tol and dback < 4 * tol):
         log("  2.5D: checks failed; using the surface arrangement")
         return None
     res = Result(shape=solid, mode="exact")

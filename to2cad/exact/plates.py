@@ -181,11 +181,6 @@ def _remake(f):
     return f.fix()
 
 
-def decompose(shape, tol, log=print):
-    """Plates whose extruded profiles make up the solid, or None: the first of decompositions()."""
-    return next(decompositions(shape, tol, log), None)
-
-
 def decompositions(shape, tol, log=print):
     """Plate decompositions of the solid, each dict(plates=[dict(normal, c0, c1, faces)], trim=None or the
     bounding box (lo, hi) the union is cut to). Profiles that lie inside the solid over the whole thickness

@@ -648,50 +648,6 @@ def concave_edges(shape):
     return out
 
 
-def fillet_joints(shape, r, log=print):
-    """Fillet the concave edges with radius r; if OCC fails on all at once, edge groups by position (one joint
-    at a time) with r, then 0.7 r, then 0.5 r; groups that fail at every radius stay sharp."""
-    edges = concave_edges(shape)
-    if not edges:
-        return shape, 0, 0
-    try:
-        f = shape.fillet(r, edges)
-        if f.isValid() and f.Solids():
-            log(f"  struts: {len(edges)} joint edges filleted with r {r:g}")
-            return f, len(edges), 0
-    except Exception:
-        pass
-    # group edges by joint: edges whose midpoints lie within 4 r of each other
-    mids = np.array([e.positionAt(0.5).toTuple() for e in edges])
-    from scipy.cluster.hierarchy import fcluster, linkage
-    labels = fcluster(linkage(mids, "single"), 4 * r, "distance") if len(mids) > 1 else np.ones(1, int)
-    done = failed = 0
-    for g in np.unique(labels):
-        grp = [edges[i] for i in np.flatnonzero(labels == g)]
-        ok = False
-        for rr in (r, 0.7 * r, 0.5 * r):
-            # the edges of this joint in the current shape (the earlier fillets changed the topology)
-            cur = concave_edges(shape)
-            gm = np.array([e.positionAt(0.5).toTuple() for e in grp])
-            sel = [e for e in cur if np.min(np.linalg.norm(gm - np.array(e.positionAt(0.5).toTuple()), axis=1))
-                   < 0.5 * r]
-            if not sel:
-                break
-            try:
-                f = shape.fillet(rr, sel)
-                if f.isValid() and f.Solids() and len(f.Solids()) == len(shape.Solids()):
-                    shape = f
-                    done += len(sel)
-                    ok = True
-                    break
-            except Exception:
-                pass
-        if not ok:
-            failed += len(grp)
-    log(f"  struts: joint fillets: {done} edges filleted, {failed} left sharp")
-    return shape, done, failed
-
-
 def measure_radii(mesh, segs, stations=15, dirs=12):
     """Radius of each strut measured on the mesh: rays from its axis outward (dirs directions at each of the
     stations over the middle 60 % of its length, where no joint blend is); the median per station, then a

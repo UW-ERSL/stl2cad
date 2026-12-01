@@ -142,9 +142,10 @@ def main():
             print('%s: no model' % os.path.relpath(case, a.all))
             continue
         out = []
+        to = analyze.find_pair(case)[1]           # the case's TO (design) STL
         for m in ms:
             log = os.path.splitext(m)[0] + '_standin.log'
-            r = validate(m, f, log, a.res)
+            r = validate(m, to, log, a.res)
             print('%s: %s' % (os.path.relpath(case, a.all), report(r)))
             out.append(r)
         json.dump(out, open(os.path.join(out_for(case), 'validation.json'), 'w'), indent=1)

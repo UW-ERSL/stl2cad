@@ -120,14 +120,6 @@ class _Pool:
         return v
 
 
-def _project_line(p, line):
-    if line.axis == "v":
-        return np.array([line.off, p[1]])
-    if line.axis == "h":
-        return np.array([p[0], line.off])
-    return line.a + ((p - line.a) @ line.d) * line.d
-
-
 def _line_point_dir(line):
     if line.axis == "v":
         return np.array([line.off, 0.0]), np.array([0.0, 1.0])
