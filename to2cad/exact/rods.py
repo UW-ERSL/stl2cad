@@ -15,7 +15,7 @@ from to2cad.exact import struts
 ON_SURFACE = 3.0       # x tol: a vertex this close to a fitted surface lies on it
 NODE_GAP = 3.5         # x rod radius: rod ends closer than this share a node
 SPHERE_REACH = 3.0     # x rod radius: sphere vertices are looked for within this of the node
-SPIN_ROD, SPIN_SPHERE = 61.0, 47.0   # deg: rod seams and sphere poles turned off each other (valid STEP)
+SPIN_ROD = 61.0       # deg: rod seams turned off the sphere seams (with seams on seams the STEP was invalid)
 MIN_SPHERE = 1.05      # x rod radius: a node sphere smaller than this is not a sphere (a bare joint)
 
 
@@ -57,6 +57,26 @@ def _classes(values, gap):
             groups.append([x])
     means = [round(float(np.mean(g)), 6) for g in groups]
     return means, lambda x: means[min(range(len(groups)), key=lambda k: min(abs(x - y) for y in groups[k]))]
+
+
+def _orient(us, turn=0):
+    """Pole and seam directions of a node sphere away from its rods' directions us (unit, outward): the
+    pole farthest from every rod axis, the seam half plane farthest from every rod (turn: the seam moved
+    by turn x 37 deg). A sphere seam or pole meeting a rod made a STEP that reads back without volume."""
+    k = np.arange(400) + 0.5                     # Fibonacci points on the sphere
+    z_ = 1 - 2 * k / 400
+    ph = np.pi * (1 + 5 ** 0.5) * k
+    C = np.c_[np.sqrt(1 - z_ ** 2) * np.cos(ph), np.sqrt(1 - z_ ** 2) * np.sin(ph), z_]
+    U = np.asarray(us, float).reshape(-1, 3)
+    z = C[int(np.argmax((1 - np.abs(C @ U.T)).min(1)))] if len(U) else np.array([0, 0, 1.0])
+    a = np.cross(z, [1.0, 0, 0] if abs(z[0]) < 0.9 else [0, 1.0, 0])
+    a /= np.linalg.norm(a)
+    b = np.cross(z, a)
+    th = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+    X = np.outer(np.cos(th), a) + np.outer(np.sin(th), b)
+    i = int(np.argmax(np.arccos(np.clip(X @ U.T, -1, 1)).min(1))) if len(U) else 0
+    x = np.cos(th[i] + np.radians(37 * turn)) * a + np.sin(th[i] + np.radians(37 * turn)) * b
+    return z, x
 
 
 def detect(mesh, tol, log=print, n_samples=30000):
@@ -155,7 +175,7 @@ def detect(mesh, tol, log=print, n_samples=30000):
         if near.sum() >= 12:
             c, R, err = _fit_sphere(V[near], c0, 1.5 * rmean)
             if err <= tol and R > MIN_SPHERE * max(rods[i]["r"] for i, _, _ in members):
-                sphere = dict(c=c, r=R, spin=SPIN_SPHERE)
+                sphere = dict(c=c, r=R)
                 rest[near] = False
         for a in g:
             end_node[(ends[a][0], ends[a][1])] = len(nodes)
@@ -183,9 +203,33 @@ def detect(mesh, tol, log=print, n_samples=30000):
             else:
                 pts.append(x["q"] + x["t" + str(k)] * x["u"])   # a free, flat end
         out.append(dict(p0=pts[0], p1=pts[1], r=x["r"], r0=x["r"], r1=x["r"], taper=False, spin=SPIN_ROD))
+    for nd in nodes:
+        if nd["sphere"] is not None:
+            c = np.asarray(nd["c"], float)
+            us = [(o["p1"] - o["p0"]) / np.linalg.norm(o["p1"] - o["p0"]) * (1 if np.allclose(o["p0"], c) else -1)
+                  for o in out if np.allclose(o["p0"], c) or np.allclose(o["p1"], c)]
+            nd["sphere"]["us"] = us
+            nd["sphere"]["pole"], nd["sphere"]["seam"] = _orient(us)
     log(f"  rods: {len(out)} rods, radii {', '.join('%g' % c for c in classes)}; {len(nodes)} nodes, "
         f"{len(sph)} sphere(s) r {', '.join('%g' % c for c in (sc if sph else []))} ({time.time() - t0:.1f}s)")
     return dict(segs=out, nodes=[], free=[], classes=classes, tubes=[], spheres=sph, fillet=None, joints=[])
+
+
+def _reads_back(shape):
+    """True if the shape's STEP reads back valid with the same volume."""
+    import os
+    import tempfile
+    import cadquery as cq
+    fd, path = tempfile.mkstemp(suffix=".step")
+    os.close(fd)
+    try:
+        shape.exportStep(path)
+        v = cq.importers.importStep(path).val()
+        return v.isValid() and abs(v.Volume() - shape.Volume()) < 1e-7 * abs(shape.Volume())
+    except Exception:
+        return False
+    finally:
+        os.remove(path)
 
 
 def reconstruct(mesh, tol, log=print):
@@ -194,7 +238,13 @@ def reconstruct(mesh, tol, log=print):
     model = detect(mesh, tol, log=log)
     if model is None:
         return None
-    shape = struts.build(model)
+    for turn in range(4):
+        shape = struts.build(model)
+        if _reads_back(shape):
+            break
+        log(f"  rods: the STEP of the model reads back with another volume; sphere seams turned ({turn + 1})")
+        for sp in model["spheres"]:
+            sp["pole"], sp["seam"] = _orient(sp["us"], turn + 1)
     res = Result(shape=shape, mode="exact")
     vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
     res.extras = dict(rods=model, tolerance=tol, volume_error=vol_err, valid=shape.isValid(),
