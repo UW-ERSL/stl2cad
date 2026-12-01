@@ -129,6 +129,6 @@
  ],
  "shares": null,
  "segments": null,
- "seconds": 2.2,
- "case": "..\\..\\casestudies\\cantilever\\Case1"
+ "seconds": 1.6,
+ "case": "data/casestudies/cantilever/case1"
 }

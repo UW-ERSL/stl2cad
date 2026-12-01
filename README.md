@@ -1,4 +1,4 @@
-# stl2cad
+# to2cad
 
 Reconstruct a parametric CAD solid (STEP) from an STL mesh, with a Tkinter GUI
 and a command-line interface. The program uses deterministic geometry
@@ -32,11 +32,11 @@ Python. On Debian or Ubuntu system Python, install it with
 ## Usage
 
 ```
-stl2cad                                   # GUI (or: python -m stl2cad)
-stl2cad-cli part.stl --units in -o out/   # command line, automatic everything
-stl2cad-cli rotor.stl --units m --mode smooth --cyclic 6 -o out/
-stl2cad-cli rotor.stl --units m --mode smooth --cyclic 6 --algebraic-only -o out/
-stl2cad-cli bracket.stl --mode exact --mirror y --grid 0.5 -o out/
+to2cad                                   # GUI (or: python -m to2cad)
+to2cad-cli part.stl --units in -o out/   # command line, automatic everything
+to2cad-cli rotor.stl --units m --mode smooth --cyclic 6 -o out/
+to2cad-cli rotor.stl --units m --mode smooth --cyclic 6 --algebraic-only -o out/
+to2cad-cli bracket.stl --mode exact --mirror y --grid 0.5 -o out/
 ```
 
 `--name NAME` sets the output name (default: the STL file's stem).
@@ -86,7 +86,7 @@ Sketch points use SolidWorks' base-plane orientations (Front (x, y), Top
 (x, −z), Right (−z, y)); the active sketch object is not reliably available over
 late-bound COM. The script does not rely on the default extrusion direction:
 after each feature the part's volume and centre of mass are compared with the
-values stl2cad computed; if they differ, the feature is deleted and rebuilt with
+values to2cad computed; if they differ, the feature is deleted and rebuilt with
 the other direction or start-offset side, and the script stops with an error if
 no combination matches.
 
@@ -224,13 +224,24 @@ union (`manifold3d`).
 
 ## Repository layout
 
-    stl2cad/          the STL-to-CAD package
-    to/               TO classifier and to2cad tools; to/testbed: generators, test harnesses, reports
-    data/real/        47 real parts: <name>/<name>_design.stl, _envelope.stl, part.json (units), results/
-    data/casestudies/ TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, <study>.prj
-    data/generated/   generated test sets (not in git; see to/README.md)
-    regression/       run_all.sh, sw_run_all.py over data/real (parts with units in part.json)
-    tools/exact_cad/  SolidWorks probes and helpers that belong to no single part
+    to2cad/                 the package (run from the repository root: python -m to2cad.cli ...)
+      cli.py gui.py pipeline.py core.py      entry points and shared mesh and shape helpers
+      mesh/                 segmentation, primitive fitting, smooth reconstruction, symmetry, 2D snapping
+      exact/                exact reconstruction: stacked prisms (prism25), oblique prisms, plates, revolves,
+                            cross cuts, blends and fillets, tiles, wires, struts, B-rep helpers
+      codegen/              CadQuery scripts: exact.py (exact models), to.py (TO models)
+      solidworks/           SolidWorks scripts; mock/ is the CadQuery stand-in for the SolidWorks API
+      to/                   TO classifier and TO reconstruction (skeleton, members, hubs, plates, height fields)
+      testbed/              generators, batch runners (run_to2cad, run_random, verify_cad, regression), reports
+    data/real/              real parts: <name>/<name>_design.stl, _envelope.stl, part.json (units), results/
+    data/casestudies/       TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, <study>.prj
+    data/generated/         generated test sets (not in git)
+
+Batch runs, from the repository root:
+
+    python -m to2cad.testbed.regression out/reg --jobs 12          real parts (data/real)
+    python -m to2cad.testbed.run_to2cad data/generated/basic --jobs 12 [--only extrude ...]
+    python -m to2cad.testbed.gen_random data/generated/basic --jobs 12
 
 ## Test results
 
