@@ -146,7 +146,11 @@ def reconstruct(mesh, tol, log=print):
     for f in faces:
         s = cq.Solid.extrudeLinear(f, v)
         body = s if body is None else body.fuse(s)
-    body = body.intersect(cq.Solid.makeBox(*(hi - lo), cq.Vector(*lo))).clean()
+    bx = cq.Solid.makeBox(*(hi - lo), cq.Vector(*lo))
+    cut = body.intersect(bx)
+    if len(cut.Solids()) != 1:                   # the box shares faces with the prism's caps: fuzzy
+        cut = body.intersect(bx, tol=1e-6 * float(np.linalg.norm(hi - lo)))
+    body = cut.clean()
     sols = body.Solids()
     if len(sols) != 1 or not body.isValid():
         log(f"  oblique prism: {len(sols)} solid(s), valid={body.isValid()}")

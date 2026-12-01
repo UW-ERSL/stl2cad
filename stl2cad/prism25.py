@@ -13,7 +13,10 @@ import numpy as np
 from .core import Result
 
 AX = "xyz"
-SNAP_MOVED = 0.2          # snapped fit farther than this x tol from the mesh: the unsnapped fit is tried
+SNAP_MOVED = 0.05         # snapped fit farther than this x tol from the mesh (either way): the unsnapped fit is tried
+TANGENT_DEG = 15.0        # a junction whose facets turn less than this is a tangent one
+_RULES = dict(refine=True, shallow=True, arc3=True)   # profile-fit rules; _try_axis sets them
+_KEEP_FAILED = [False]     # debugging: return the 2.5D model even when its checks fail
 
 
 # ----------------------------------------------------------------------------- detection
@@ -564,6 +567,26 @@ def _full_ellipse(P, tol):
     return dict(c=c, a=a, b=b, ang=ang % np.pi)
 
 
+def _merge_neighbours(Q, pieces, tol):
+    """Neighbouring pieces on one line or on one circle (within tol) joined."""
+    merged = [list(pieces[0])]
+    for p in pieces[1:]:
+        q = merged[-1]
+        if p[0] == q[0]:
+            Qm = Q[q[1]:p[2] + 1]
+            if p[0] == "line" and _line_fit(Qm)[2] < tol:
+                q[2] = p[2]
+                continue
+            if p[0] == "arc":
+                cc, rr, ee = _circle_fit(Qm)
+                sw = _sweep(Qm, cc)
+                if ee < tol and sw is not None and abs(sw) < 1.9 * np.pi:
+                    q[2], q[3] = p[2], dict(c=cc, r=rr)
+                    continue
+        merged.append(list(p))
+    return merged
+
+
 def fit_chain(Q, tol):
     """Greedy lines and arcs along the ordered open point chain Q; pieces share end points."""
     M = len(Q) - 1
@@ -585,29 +608,27 @@ def fit_chain(Q, tol):
             sw = _sweep(Q[i:j + 1], cc)
             if sw is None or abs(sw) > 1.9 * np.pi:
                 break
+            if _RULES['arc3'] and j == i + 2 and rr * (1 - np.cos(abs(sw) / 4)) > tol:
+                j += 1                                 # three points fit a circle whatever they are: when
+                continue                               # a facet's sag exceeds tol, two lines at a corner
             ja, arc = j, dict(c=cc, r=rr)
             j += 1
+        if _RULES['shallow'] and arc is not None and ja == jl and ja - i >= 3:
+            # one range fits both: a shallow arc (sagitta about tol) is an arc when the circle
+            # fits clearly better than the line (the line's error is the sagitta's half)
+            el, ea = _line_fit(Q[i:jl + 1])[2], _circle_fit(Q[i:ja + 1])[2]
+            if el > 0.1 * tol and ea < 0.25 * el:
+                jl = ja - 1                            # the arc is taken below
         if arc is not None and ja > jl:
             pieces.append(["arc", i, ja, arc])
             i = ja
         else:
             pieces.append(["line", i, jl, None])
             i = jl
-    merged = [pieces[0]]                               # merge neighbours on one line or one circle
-    for p in pieces[1:]:
-        q = merged[-1]
-        if p[0] == q[0]:
-            Qm = Q[q[1]:p[2] + 1]
-            if p[0] == "line" and _line_fit(Qm)[2] < tol:
-                q[2] = p[2]
-                continue
-            if p[0] == "arc":
-                cc, rr, ee = _circle_fit(Qm)
-                sw = _sweep(Qm, cc)
-                if ee < tol and sw is not None and abs(sw) < 1.9 * np.pi:
-                    q[2], q[3] = p[2], dict(c=cc, r=rr)
-                    continue
-        merged.append(p)
+    merged = _merge_neighbours(Q, pieces, tol)
+    if _RULES['refine']:
+        _refine_breaks(Q, merged, tol)
+    merged = _merge_neighbours(Q, merged, tol)    # a moved break can leave two arcs on one circle
     for p in merged:                                  # final parameters on the final ranges
         Qm = Q[p[1]:p[2] + 1]
         if p[0] == "line":
@@ -617,6 +638,51 @@ def fit_chain(Q, tol):
             cc, rr, _ = _circle_fit(Qm)
             p[3] = dict(c=cc, r=rr)
     return [tuple(p) for p in merged]
+
+
+def _sse(kind, Q):
+    """Sum of squared distances of the points to their least-squares line or circle."""
+    if kind == "line":
+        c, d, _ = _line_fit(Q)
+        return float((((Q - c) @ np.array([-d[1], d[0]])) ** 2).sum())
+    c, r, _ = _circle_fit(Q)
+    return float(((np.linalg.norm(Q - c, axis=1) - r) ** 2).sum())
+
+
+def _refine_breaks(Q, pieces, tol, passes=2):
+    """Moves each break between a line and an arc (or two arcs) to the point that minimizes the two
+    pieces' squared residuals. The greedy fit lets a line run on into a tangent arc while the arc's
+    points stay within tol of the line, sqrt(2 r tol) along it: a 23 mm fillet at tol 0.08 mm gave
+    a break 2 mm off and tilted lines."""
+    for _ in range(passes):
+        moved = False
+        for k in range(1, len(pieces)):
+            a, b = pieces[k - 1], pieces[k]
+            if a[0] == b[0] == "line":
+                continue                              # a corner: the intersection is the break
+            u = Q[a[2]] - Q[a[2] - 1]
+            v = Q[a[2] + 1] - Q[a[2]]
+            if u @ v < np.cos(np.radians(TANGENT_DEG)) * np.linalg.norm(u) * np.linalg.norm(v):
+                continue                              # not a tangent junction: the intersection is the break
+            lo = a[1] + (1 if a[0] == "line" else 2)
+            hi = b[2] - (1 if b[0] == "line" else 2)
+            if hi <= lo:
+                continue
+            best, bb = None, a[2]
+            for m in range(lo, hi + 1):
+                e = _sse(a[0], Q[a[1]:m + 1]) + _sse(b[0], Q[m:b[2] + 1])
+                if best is None or e < best - 1e-15:
+                    best, bb = e, m
+            if bb != a[2]:
+                ok = True                             # the moved pieces still fit within tol
+                for kind, R in ((a[0], Q[a[1]:bb + 1]), (b[0], Q[bb:b[2] + 1])):
+                    err = _line_fit(R)[2] if kind == "line" else _circle_fit(R)[2]
+                    ok = ok and err < tol
+                if ok:
+                    a[2] = b[1] = bb
+                    moved = True
+        if not moved:
+            break
 
 
 def fit_loop(P, tol):
@@ -1405,23 +1471,58 @@ def _reconstruct_body(mesh, tol, log=print):
     return first
 
 
+def _tessellates(shape):
+    """The model's mesh at the default tolerance covers its surface (a face with a near-degenerate
+    edge can come out with no triangles, and every later distance check then reads it as missing)."""
+    from .core import shape_to_mesh
+    try:
+        return abs(shape_to_mesh(shape).area - shape.Area()) <= 0.01 * shape.Area()   # facets lose ~0.2 %
+    except Exception:
+        return False
+
+
 def _try_axis(mesh, tol, log, axis):
+    """The 2.5D model along the axis with the refined profile fit (tangent breaks moved to the least-
+    squares point, shallow arcs, three-point arcs only with a small facet sag); if it fails its checks
+    or does not tessellate, the greedy fit of earlier versions."""
+    saved = dict(_RULES)
+    try:
+        for rules in (dict(refine=True, shallow=True, arc3=True), dict(refine=False, shallow=False, arc3=False)):
+            _RULES.update(rules)
+            r = _try_axis_fit(mesh, tol, log if rules["refine"] else (lambda *a: None), axis,
+                              unsnapped=not rules["refine"])
+            if r is not None and _tessellates(r.shape):
+                if not rules["refine"]:
+                    log("  2.5D: passes with the greedy profile fit")
+                return r
+        return None
+    finally:
+        _RULES.update(saved)
+
+
+def _try_axis_fit(mesh, tol, log, axis, unsnapped=True):
     try:
         r = _reconstruct_body_(mesh, tol, log, axis=axis)
         if r is None:
+            if not unsnapped:
+                return None
             r2 = _reconstruct_body_(mesh, tol, lambda *a: None, snap=False, axis=axis)
             if r2 is not None:
                 log("  2.5D: passes without snapping; snapping skipped")
             return r2
         # snapping to clean values moves a surface by up to tol: when the fit without it is much
         # closer to the mesh, the part was not drawn to clean values, and the closer fit is kept
-        d = r.extras["distances"][0]
-        if d > SNAP_MOVED * tol:
+        # (d1: mesh vertices -> model, which lie on the true surfaces; d2: model -> mesh, which
+        # includes the chord sag of the mesh)
+        d1, d2 = r.extras["distances"]
+        if max(d1, d2) > SNAP_MOVED * tol:
             r2 = _reconstruct_body_(mesh, tol, lambda *a: None, snap=False, axis=axis)
-            if r2 is not None and r2.extras["distances"][0] < 0.5 * d:
-                log(f"  2.5D: without snapping the mesh is within {r2.extras['distances'][0]:.4f} mm of the "
-                    f"model (snapped: {d:.4f} mm); snapping skipped")
-                return r2
+            if r2 is not None:
+                u1, u2 = r2.extras["distances"]
+                if (u1 < 0.5 * d1 or (u1 <= d1 and u2 < 0.5 * d2)) and _tessellates(r2.shape):
+                    log(f"  2.5D: without snapping the mesh is within {u1:.4f} mm of the model, the model "
+                        f"within {u2:.4f} mm of the mesh (snapped: {d1:.4f}, {d2:.4f} mm); snapping skipped")
+                    return r2
         return r
     except Exception as e:                       # any construction failure: use the arrangement
         log(f"  2.5D: construction failed ({type(e).__name__}: {str(e)[:80]}); using the surface arrangement")
@@ -1674,7 +1775,9 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
     # the two-way distance is the real test: every mesh vertex within 1.5 tol of the model, the
     # model within 4 tol of the mesh (chord sag of the facets plus fitting error). The volume
     # differs by the sag of the facets (1.2 % on a thin gear ring), so it is only a gross check.
-    if not (valid and vol_err < 0.03 and dmax < 1.5 * tol and dback < 4 * tol):
+    if _KEEP_FAILED[0]:
+        pass
+    elif not (valid and vol_err < 0.03 and dmax < 1.5 * tol and dback < 4 * tol):
         log("  2.5D: checks failed; using the surface arrangement")
         return None
     res = Result(shape=solid, mode="exact")
