@@ -1,5 +1,5 @@
 """Randomized exact test models with known types: N instances per generator, written as case folders
-OUT/NN_TYPE/NAME_SEED/ holding NAME_SEED_envelope.stl, NAME_SEED_design.stl, NAME_SEED.step (the design as an exact
+OUT/NN_TYPE/NAME_SEED/ holding NAME_SEED_design.stl (and NAME_SEED_envelope.stl with --envelope), NAME_SEED.step (the design as an exact
 B-rep), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope; cadtrace.py) and truth.json (type,
 parameters, and cad_check: 'exact' when the script reproduces both solids). Units mm.
 
@@ -523,7 +523,7 @@ SPINS = 6                                                      # builds tried wi
 
 
 def make(job):
-    """One model: OUT/NN_TYPE/NAME_SEED/ with NAME_SEED_envelope.stl, NAME_SEED_design.stl, NAME_SEED.step (the
+    """One model: OUT/NN_TYPE/NAME_SEED/ with NAME_SEED_design.stl (NAME_SEED_envelope.stl with --envelope), NAME_SEED.step (the
     design), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope, checked against them) and
     truth.json."""
     name, t, g, seed, out = job
@@ -572,7 +572,7 @@ def make(job):
         if good is None:
             raise RuntimeError('; '.join(why))
         info, dom, part, ns = good
-        for o, f in ((dom, '_envelope.stl'), (part, '_design.stl')):
+        for o, f in ((dom, '_envelope.stl'), (part, '_design.stl'))[0 if want_envelope() else 1:]:
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
         info.update(type=t, type_name=TYPES[t], generator=name, seed=seed, volume=part.Volume(),
@@ -595,11 +595,20 @@ def status(info):
     return s
 
 
+def want_envelope():
+    """Write <case>_envelope.stl too (--envelope): only the TO classifier's tests (run_random, run_classify,
+    run_noise) read it; to2cad reads the design STL alone. Passed to the workers through the environment."""
+    return os.environ.get('TO2CAD_ENVELOPE') == '1'
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out', nargs='?', default=OUT)
+    ap.add_argument('--envelope', action='store_true', help='also write <case>_envelope.stl (TO classifier tests)')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1)); ap.add_argument('--only', nargs='*')
     a = ap.parse_args()
+    if a.envelope:
+        os.environ['TO2CAD_ENVELOPE'] = '1'
     jobs = [(n, t, g, s, a.out) for n, t, g, k in GENS if not a.only or n in a.only for s in range(k)]
     from multiprocessing import Pool
     with Pool(a.jobs) as p:

@@ -79,8 +79,9 @@ def one(case):
         b = pm.sample(N_SAMPLE)
         d1 = np.abs(trimesh.proximity.signed_distance(pm, a)).max()
         d2 = np.abs(trimesh.proximity.signed_distance(stl, b)).max()
-        el = trimesh.load(os.path.join(case, base + '_envelope.stl'), force='mesh')
-        de = float(np.abs(el.bounds - mesh_of(env).bounds).max())     # the same tessellation
+        ef = os.path.join(case, base + '_envelope.stl')
+        el = trimesh.load(ef, force='mesh') if os.path.exists(ef) else None     # written only with --envelope
+        de = float(np.abs(el.bounds - mesh_of(env).bounds).max()) if el is not None else 0.0   # same tessellation
         out.update(stl_dist=float(max(d1, d2)), envelope_dist=de,
                    stl=bool(max(d1, d2) <= STL_TOL and de <= STL_TOL))
         out['ok'] = bool(out['step'] and out['stl'])

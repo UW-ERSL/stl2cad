@@ -13,7 +13,7 @@ Clear cases only, as a person would label them at a glance:
 truth.json lists the members by kind with their volume shares, for a later structure layer.
 
 Usage (from the repository root):  python -m to2cad.testbed.gen_hybrid [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated/hybrid;
-                           cases OUT/TEMPLATE/TEMPLATE_SEED/ with _envelope.stl, _design.stl, .step, _cad.py, truth.json)
+                           cases OUT/TEMPLATE/TEMPLATE_SEED/ with _design.stl (_envelope.stl with --envelope), .step, _cad.py, truth.json)
 """
 import argparse, json, math, os, sys
 import numpy as np
@@ -282,7 +282,7 @@ def build(name, fn, kinds, seed, attempts=range(12)):
 
 
 def make(job):
-    """One hybrid: OUT/TEMPLATE/TEMPLATE_SEED/ with TEMPLATE_SEED_envelope.stl, _design.stl, .step, _cad.py (checked
+    """One hybrid: OUT/TEMPLATE/TEMPLATE_SEED/ with TEMPLATE_SEED_design.stl (_envelope.stl with --envelope), .step, _cad.py (checked
     against the solids) and truth.json."""
     name, seed, out = job
     fn, kinds = next((f, k) for n, f, k in TEMPLATES if n == name)
@@ -320,7 +320,7 @@ def make(job):
         if good is None:
             raise RuntimeError('; '.join(why))
         info, dom, s = good
-        for o, f in ((dom, '_envelope.stl'), (s, '_design.stl')):
+        for o, f in ((dom, '_envelope.stl'), (s, '_design.stl'))[0 if gen_random.want_envelope() else 1:]:
             cq.exporters.export(cq.Workplane().add(o), os.path.join(d, base + f), tolerance=0.02,
                                 angularTolerance=0.1)
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
@@ -336,7 +336,10 @@ def main():
     ap.add_argument('out', nargs='?', default=OUT); ap.add_argument('--n', type=int, default=50)
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--only', nargs='*')
+    ap.add_argument('--envelope', action='store_true', help='also write <case>_envelope.stl (TO classifier tests)')
     a = ap.parse_args()
+    if a.envelope:
+        os.environ['TO2CAD_ENVELOPE'] = '1'
     jobs = [(n, s, a.out) for n, f, k in TEMPLATES if not a.only or n in a.only for s in range(a.n)]
     from multiprocessing import Pool
     with Pool(a.jobs) as p:

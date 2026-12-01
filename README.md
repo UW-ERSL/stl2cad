@@ -234,9 +234,9 @@ union (`manifold3d`).
       to/                   TO classifier and TO reconstruction (skeleton, members, hubs, plates, height fields)
       testbed/              generators, batch runners (run_to2cad, run_random, verify_cad, regression), reports
     data/                   inputs only
-      exact-generated/      generated test sets, <set>/<type>/<case>/ (design STL, envelope, true STEP and
-                            CadQuery script, truth.json; not in git)
-      exact-real/           real parts: <part>/<part>_design.stl, _envelope.stl, part.json (units)
+      exact-generated/      generated test sets, <set>/<type>/<case>/ (design STL, true STEP and CadQuery
+                            script, truth.json; the envelope STL only with --envelope; not in git)
+      exact-real/           real parts: <part>/<part>_design.stl, part.json (units)
       to-casestudies/       TO case studies: <study>/[<case>/] <study>_envelope.stl, <study>_design.stl, .prj
     out/                    outputs, in the same layout as data/ (to2cad/paths.py):
       exact-generated/      <set>/<type>/<case>/ STEP, scripts, report, log; <set>/to2cad_results.jsonl
@@ -249,7 +249,7 @@ overwrites them, so git diff shows what changed. Other outputs under out/ are no
 Batch runs, from the repository root:
 
     python -m to2cad.testbed.regression --jobs 12                   real parts -> out/exact-real
-    python -m to2cad.testbed.gen_random data/exact-generated/basic --jobs 12
+    python -m to2cad.testbed.gen_random data/exact-generated/basic --jobs 12   [--envelope: for the TO classifier tests]
     python -m to2cad.testbed.run_to2cad data/exact-generated/basic --jobs 12 [--only extrude ...]
                                                                     -> out/exact-generated/basic
     python -m to2cad.testbed.sw_regression --generate               in SolidWorks -> out/sw

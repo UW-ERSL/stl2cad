@@ -1,7 +1,7 @@
 """Exact CAD test models, one per TO type (types 1-11 of the classification slide; lattices are out of scope). Units mm.
 
 Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
-  NAME_envelope.stl          design domain (envelope)
+  NAME_envelope.stl          design domain (envelope), with --envelope only
   NAME_design.stl            the exact "TO" part (design)
   NAME.step                  the exact part
   truth.json                 type number, name, regions, parameters
@@ -344,7 +344,8 @@ MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield
 def main():
     global SPIN
     from to2cad.testbed import cadtrace
-    out = sys.argv[1] if len(sys.argv) > 1 else OUT
+    args = [x for x in sys.argv[1:] if x != '--envelope']
+    out = args[0] if args else OUT
     for n, name, f in MODELS:
         d = os.path.join(out, '%02d_%s' % (n, name))
         os.makedirs(d, exist_ok=True)
@@ -369,8 +370,9 @@ def main():
                 break
         info, dom, part = good
         SPIN = 0
-        cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
-                            angularTolerance=0.1)
+        if '--envelope' in sys.argv:            # only the TO classifier's tests read it
+            cq.exporters.export(cq.Workplane().add(dom), os.path.join(d, name + '_envelope.stl'), tolerance=0.02,
+                                angularTolerance=0.1)
         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
                             angularTolerance=0.1)
         info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
