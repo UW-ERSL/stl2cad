@@ -186,6 +186,13 @@ def mass_props(shape, eps=1e-9):
     v0 = float(shape.Volume())
     if abs(v - v0) <= 1e-7 * max(abs(v), 1.0):
         return v0, tuple(shape.Center().toTuple())
+    # adaptive integration (VolumeProperties with eps): its centre is used when its volume agrees with the
+    # GK volume (a rod frame: 0.08 s, against 33 s for the fine tessellation, centres 2e-5 mm apart)
+    pa = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape.wrapped, pa, 1e-8, True)
+    if abs(float(pa.Mass()) - v) <= 1e-7 * max(abs(v), 1.0):
+        c = pa.CentreOfMass()
+        return v, (c.X(), c.Y(), c.Z())
     bb = shape.BoundingBox()
     tm = shape_to_mesh(shape, tolerance=1e-5 * max(bb.DiagonalLength, 1.0), angular=0.02)
     return v, tuple(float(x) for x in tm.center_mass)
