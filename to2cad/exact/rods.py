@@ -1,0 +1,189 @@
+"""Rod frames: straight round rods between nodes, a sphere at each node (exact mode).
+
+The rods' axes come from the strut detector's centre lines (struts.find_struts); each rod is then fitted to
+the mesh vertices on its surface (axis and radius by least squares), the rods' ends are grouped into nodes,
+and a sphere is fitted at each node to the vertices that lie on no rod. The model is the rods from node
+centre to node centre (a free end keeps its flat end) and the node spheres; it uses the strut model's
+format, so struts.build, struts.cadquery_code and struts.solidworks_code make the solid and the scripts.
+"""
+import time
+
+import numpy as np
+
+from to2cad.exact import struts
+
+ON_SURFACE = 3.0       # x tol: a vertex this close to a fitted surface lies on it
+NODE_GAP = 3.5         # x rod radius: rod ends closer than this share a node
+SPHERE_REACH = 3.0     # x rod radius: sphere vertices are looked for within this of the node
+SPIN_ROD, SPIN_SPHERE = 61.0, 47.0   # deg: rod seams and sphere poles turned off each other (valid STEP)
+MIN_SPHERE = 1.05      # x rod radius: a node sphere smaller than this is not a sphere (a bare joint)
+
+
+def _fit_cylinder(X, p, u, r):
+    """Least-squares cylinder through the points X, from the axis (p, u) and radius r."""
+    from scipy.optimize import least_squares
+    e1 = np.cross(u, [1.0, 0, 0] if abs(u[0]) < 0.9 else [0, 1.0, 0])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(u, e1)
+
+    def axis(x):
+        q = p + x[0] * e1 + x[1] * e2
+        w = u + x[2] * e1 + x[3] * e2
+        return q, w / np.linalg.norm(w)
+
+    def res(x):
+        q, w = axis(x)
+        D = X - q
+        return np.linalg.norm(D - np.outer(D @ w, w), axis=1) - x[4]
+    s = least_squares(res, [0, 0, 0, 0, r])
+    q, w = axis(s.x)
+    return q, w, float(s.x[4]), float(np.abs(s.fun).max())
+
+
+def _fit_sphere(X, c, R):
+    from scipy.optimize import least_squares
+    s = least_squares(lambda x: np.linalg.norm(X - x[:3], axis=1) - x[3], [*c, R])
+    return s.x[:3], float(s.x[3]), float(np.abs(s.fun).max())
+
+
+def _classes(values, gap):
+    """Values grouped where sorted neighbours are within gap; each value -> its group's mean (6 decimals)."""
+    v = sorted(values)
+    groups = [[v[0]]]
+    for x in v[1:]:
+        if x - groups[-1][-1] <= gap:
+            groups[-1].append(x)
+        else:
+            groups.append([x])
+    means = [round(float(np.mean(g)), 6) for g in groups]
+    return means, lambda x: means[min(range(len(groups)), key=lambda k: min(abs(x - y) for y in groups[k]))]
+
+
+def detect(mesh, tol, log=print, n_samples=30000):
+    """Rods and node spheres of a rod frame, or None when the mesh is not one (a vertex on no fitted surface)."""
+    t0 = time.time()
+    P, N, d = struts._rays(mesh, n_samples)
+    ok = np.isfinite(d) & (d < 0.08 * float(np.linalg.norm(mesh.extents)))
+    C = P[ok] - 0.5 * d[ok][:, None] * N[ok]
+    segs = struts.find_struts(C, 0.5 * d[ok], n_samples / float(mesh.area), log=lambda *a: None)
+    if not segs:
+        return None
+    V = np.asarray(mesh.vertices, float)
+    rods = []
+    on = np.zeros(len(V), bool)
+    for s in segs:
+        p0, p1 = np.asarray(s["p0"], float), np.asarray(s["p1"], float)
+        L = float(np.linalg.norm(p1 - p0))
+        u = (p1 - p0) / L
+        D = V - p0
+        t = D @ u
+        rad = np.linalg.norm(D - np.outer(t, u), axis=1)
+        sel = (np.abs(rad - s["r"]) < max(ON_SURFACE * tol, 0.05 * s["r"])) & (t > -3 * s["r"]) & (t < L + 3 * s["r"])
+        if sel.sum() < 12:
+            log(f"  rods: {int(sel.sum())} vertices on a strut's surface")
+            return None
+        X = V[sel]
+        q, w, r, err = _fit_cylinder(X, p0, u, float(s["r"]))
+        for _ in range(30):                 # vertices of a node sphere next to the rod's end circles: dropped
+            if err <= 1e-4 * tol:
+                break
+            D = X - q
+            f = np.abs(np.linalg.norm(D - np.outer(D @ w, w), axis=1) - r)
+            keep = f < max(0.5 * f.max(), 1e-4 * tol)
+            if keep.sum() < 12:
+                break
+            X = X[keep]
+            q, w, r, err = _fit_cylinder(X, q, w, r)
+        if err > tol:
+            log(f"  rods: a rod fits its vertices to {err:.4f} mm only (tol {tol:.4f})")
+            return None
+        if w @ u < 0:
+            w = -w
+        D = V - q
+        t = D @ w
+        rad = np.linalg.norm(D - np.outer(t, w), axis=1)
+        ts = t[sel]
+        tq = t[(np.abs(rad - r) < ON_SURFACE * tol) & (t > ts.min() - 2 * r) & (t < ts.max() + 2 * r)]
+        rods.append(dict(q=q, u=w, r=r, t0=float(tq.min()), t1=float(tq.max())))
+        D = V - q
+        t = D @ w
+        on |= (np.abs(np.linalg.norm(D - np.outer(t, w), axis=1) - r) < ON_SURFACE * tol) \
+            & (t >= tq.min() - tol) & (t <= tq.max() + tol)
+    rmean = float(np.mean([x["r"] for x in rods]))
+    # nodes: rod ends within NODE_GAP r of each other (union-find)
+    ends = [(i, k, rods[i]["q"] + rods[i]["t" + str(k)] * rods[i]["u"]) for i in range(len(rods)) for k in (0, 1)]
+    parent = list(range(len(ends)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a in range(len(ends)):
+        for b in range(a + 1, len(ends)):
+            if np.linalg.norm(ends[a][2] - ends[b][2]) < NODE_GAP * rmean:
+                parent[find(a)] = find(b)
+    groups = {}
+    for a in range(len(ends)):
+        groups.setdefault(find(a), []).append(a)
+    nodes, end_node = [], {}
+    rest = ~on
+    for g in groups.values():
+        members = [ends[a] for a in g]
+        if len(members) > 1:
+            c0 = struts._ls_point([(rods[i]["q"], rods[i]["u"]) for i, _, _ in members])
+        else:                                           # a single rod end: the sphere centre lies on its axis
+            i, k, e = members[0]
+            c0 = e + (1 if k else -1) * 0.5 * rods[i]["r"] * rods[i]["u"]
+        near = rest & (np.linalg.norm(V - c0, axis=1) < SPHERE_REACH * rmean)
+        sphere = None
+        if near.sum() < 12:
+            log(f"  rods: {int(near.sum())} vertices near a node at {np.round(c0, 3)}")
+        if near.sum() >= 12:
+            c, R, err = _fit_sphere(V[near], c0, 1.5 * rmean)
+            if err <= tol and R > MIN_SPHERE * max(rods[i]["r"] for i, _, _ in members):
+                sphere = dict(c=c, r=R, spin=SPIN_SPHERE)
+                rest[near] = False
+        for a in g:
+            end_node[(ends[a][0], ends[a][1])] = len(nodes)
+        nodes.append(dict(c=sphere["c"] if sphere else c0, sphere=sphere, rods=[i for i, _, _ in members]))
+    if rest.any():
+        far = V[rest]
+        log(f"  rods: {int(rest.sum())} vertices lie on no rod or node sphere (e.g. {np.round(far[0], 3)})")
+        return None
+    # radii: one value per class
+    classes, of = _classes([x["r"] for x in rods], 0.1 * tol)
+    for x in rods:
+        x["r"] = of(x["r"])
+    sph = [nd["sphere"] for nd in nodes if nd["sphere"]]
+    if sph:
+        sc, sof = _classes([s["r"] for s in sph], 0.1 * tol)
+        for s in sph:
+            s["r"] = sof(s["r"])
+    out = []
+    for i, x in enumerate(rods):
+        pts = []
+        for k in (0, 1):
+            nd = nodes[end_node[(i, k)]]
+            if nd["sphere"] is not None or len(nd["rods"]) > 1:
+                pts.append(np.asarray(nd["c"], float))      # to the node centre
+            else:
+                pts.append(x["q"] + x["t" + str(k)] * x["u"])   # a free, flat end
+        out.append(dict(p0=pts[0], p1=pts[1], r=x["r"], r0=x["r"], r1=x["r"], taper=False, spin=SPIN_ROD))
+    log(f"  rods: {len(out)} rods, radii {', '.join('%g' % c for c in classes)}; {len(nodes)} nodes, "
+        f"{len(sph)} sphere(s) r {', '.join('%g' % c for c in (sc if sph else []))} ({time.time() - t0:.1f}s)")
+    return dict(segs=out, nodes=[], free=[], classes=classes, tubes=[], spheres=sph, fillet=None, joints=[])
+
+
+def reconstruct(mesh, tol, log=print):
+    """Result with the fused rod-frame solid, or None."""
+    from to2cad.core import Result
+    model = detect(mesh, tol, log=log)
+    if model is None:
+        return None
+    shape = struts.build(model)
+    res = Result(shape=shape, mode="exact")
+    vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
+    res.extras = dict(rods=model, tolerance=tol, volume_error=vol_err, valid=shape.isValid(),
+                      passed=bool(shape.isValid() and vol_err < 0.01))
+    return res

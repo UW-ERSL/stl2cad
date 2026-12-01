@@ -946,6 +946,15 @@ def generate(res, name, tol, log=print):
         return None, None, "scripts are generated for exact mode only"
     msgs = []
     code = None
+    rd = res.extras.get("rods")
+    if rd is not None:                           # a rod frame: rods and node spheres, fused
+        from to2cad.exact import struts
+        code = struts.cadquery_code(rd, name)
+        ok, msg = verify(code, res.shape, tol)
+        if ok:
+            return code, "feature", msg
+        msgs.append("rod-frame script " + msg)
+        code = None
     rv = res.extras.get("revolve")
     if rv is not None:
         for nd in (4, 10):

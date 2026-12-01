@@ -8,6 +8,7 @@ a wrong guess. It checks the script's logic and geometry, not SolidWorks itself.
 """
 import math
 import os
+import types
 
 import numpy as np
 import cadquery as cq
@@ -1128,6 +1129,38 @@ class FeatureManager:
             return None
         f = Feature(m, "RefPlane", data)
         f.Name = "Plane%d" % (sum(1 for g in m.features if g.kind == "RefPlane") - 2)
+        m.features.append(f)
+        return f
+
+    def CreateDefinition(self, kind):
+        """Feature definitions: only the sweep (17, swFmSweep), with a circular profile."""
+        if kind != 17:
+            return None
+        return types.SimpleNamespace(kind=kind, CircularProfile=False, CircularProfileDiameter=0.0, Merge=True)
+
+    def CreateFeature(self, d):
+        """Circular-profile sweep along the lines of the selected 3D sketch (Mark 4): a cylinder per line,
+        fused to the body (sw_probe_helix, struts: SolidWorks 2025)."""
+        m = self.model
+        if d is None or getattr(d, "kind", None) != 17 or not d.CircularProfile or d.CircularProfileDiameter <= 0:
+            return None
+        sel = getattr(m, "ext_sel", [])
+        paths = [o for k, o, mk in sel if k == "feature" and o.kind == "ProfileFeature" and mk == 4
+                 and getattr(o.data, "is3d", False)]
+        if len(paths) != 1:
+            return None
+        lines = [g.edge for g in paths[0].data.edges if not g.deleted and g.edge[0] == "line"]
+        if not lines:
+            return None
+        r = 0.5 * d.CircularProfileDiameter * K
+        body = None
+        for _, a, b in lines:
+            a, b = K * np.asarray(a, float), K * np.asarray(b, float)
+            c = cq.Solid.makeCylinder(r, float(np.linalg.norm(b - a)), cq.Vector(*a), cq.Vector(*(b - a)))
+            body = c if body is None else body.fuse(c)
+        before = m.body
+        m.body = body if before is None else _boolean(before, body, cut=False)
+        f = Feature(m, "Extrusion", dict(before=before, tool=body, cut=False))
         m.features.append(f)
         return f
 

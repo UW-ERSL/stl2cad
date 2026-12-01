@@ -35,6 +35,7 @@ class Options:
     fillets: bool = True               # rebuild tangent blends as fillets on a sharp solid
     prism25: bool = True               # try stacked prisms (2.5D) before the surface arrangement
     wires: bool = True                 # try round wires along helices (stents, springs) first
+    rods: bool = True                  # try rod frames (straight round rods, a sphere at each node) next
     export_script: bool = True         # write a verified CadQuery script (exact mode)
     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
     # acceptance (exact mode): a result farther from the STL than this is reported, not written
@@ -107,6 +108,15 @@ def run(path, o: Options, log=None, mesh=None):
             res = wires.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  wires: failed ({type(e).__name__}: {e})")
+            res = None
+        if res is not None:
+            mode = "exact"
+    if res is None and mode in ("auto", "exact") and o.rods and cf_ < 0.25:  # rod frames have little flat area
+        from to2cad.exact import rods
+        try:
+            res = rods.reconstruct(mesh, tol, log=log)
+        except Exception as e:
+            log(f"  rods: failed ({type(e).__name__}: {e})")
             res = None
         if res is not None:
             mode = "exact"
@@ -287,13 +297,17 @@ def save(res, path, o, log=print, out_dir=None):
     if o.export_solidworks and res.mode == "exact" and (res.extras.get("prism25") is not None
                                                          or res.extras.get("revolve") is not None
                                                          or res.extras.get("plates") is not None
-                                                         or res.extras.get("oblique") is not None):
+                                                         or res.extras.get("oblique") is not None
+                                                         or res.extras.get("rods") is not None):
         from to2cad.solidworks.swgen import solidworks_script, solidworks_revolve_script, verify_with_standin
         t0 = time.time()
         swname = base + "_solidworks"
         tol_ = res.extras.get("tolerance", 0.1)
         try:
-            if res.extras.get("revolve") is not None:
+            if res.extras.get("rods") is not None:
+                from to2cad.exact.struts import solidworks_code as rods_sw
+                code = rods_sw(res.extras["rods"], swname)
+            elif res.extras.get("revolve") is not None:
                 code = solidworks_revolve_script(res.extras["revolve"], res.shape, swname)
             elif res.extras.get("plates") is not None or res.extras.get("oblique") is not None:
                 from to2cad.solidworks.swplate import solidworks_plates_script
@@ -304,8 +318,10 @@ def save(res, path, o, log=print, out_dir=None):
             code, ok1, ok2, m1 = None, False, False, str(e)
         if code is not None:
             # both default-direction conventions for cuts and bosses must give the same part
-            ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False)
-            ok2, m2 = verify_with_standin(code, res.shape, tol_, cut_reversed=False, boss_reversed=True)
+            dims = res.extras.get("rods") is None            # rod frames: 3D lines and sweeps, no sketch dimensions
+            ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False, dims=dims)
+            ok2, m2 = (ok1, m1) if not dims else verify_with_standin(code, res.shape, tol_, cut_reversed=False,
+                                                                     boss_reversed=True)
         # plates turned by angles that are not quarter turns: the stand-in's booleans (OCC) can be wrong
         # where plates meet on coincident faces, so a wrong shape there does not reject the script; it is
         # written and marked "CadQuery check failed" (SolidWorks' own volume checks still run in it)

@@ -2440,10 +2440,11 @@ def solidworks_revolve_script(rv, shape, name, nd=6):
     return "\n".join(L) + "\n" + _RUNTIME
 
 
-def verify_with_standin(script, ref_shape, tol, cut_reversed=True, boss_reversed=False, timeout=900):
+def verify_with_standin(script, ref_shape, tol, cut_reversed=True, boss_reversed=False, timeout=900, dims=True):
     """Run the script against the CadQuery stand-in for the SolidWorks API (swmock) and compare
     the saved body with ref_shape. This checks the script's geometry and its direction handling,
-    not SolidWorks itself. Returns (ok, message)."""
+    not SolidWorks itself. dims=False: a script without dimensioned sketches (rod frames). Returns
+    (ok, message)."""
     import os
     import subprocess
     import sys
@@ -2468,6 +2469,9 @@ def verify_with_standin(script, ref_shape, tol, cut_reversed=True, boss_reversed
     import re
     s = cq.importers.importStep(out).val()
     dv = abs(mass_props(s)[0] - mass_props(ref_shape)[0]) / mass_props(ref_shape)[0]
+    if not dims:
+        dist = max(_max_distance(ref_shape, s, tol), _max_distance(s, ref_shape, tol))
+        return dv < 1e-4 and dist < 0.5 * tol, f"API stand-in: volume {100 * dv:.4f} %, max distance {dist:.4f} mm"
     m = re.search(r"dimensions: (\d+) added(, (\d+) failed)?", r.stdout)
     m2 = re.search(r"relations: (\d+) added(, (\d+) failed)?", r.stdout)
     if m is None or m.group(3) or m2 is None or m2.group(3):

@@ -212,18 +212,9 @@ class Helices:
 
 def detect(mesh, tol, log=print, n_samples=30000):
     """Fitted Helices model, or None when the part is not made of round wires on helices."""
-    import trimesh
-    from trimesh.ray.ray_triangle import RayMeshIntersector
+    from to2cad.exact.struts import _rays
     t0 = time.time()
-    P, fi = trimesh.sample.sample_surface(mesh, n_samples, seed=0)
-    N = mesh.face_normals[fi]
-    eps = 1e-6 * float(np.linalg.norm(mesh.extents))
-    O = P - eps * N
-    d = np.full(len(P), np.inf)
-    rm = RayMeshIntersector(mesh)
-    for ch in np.array_split(np.arange(len(P)), max(1, len(P) // 1000)):   # chunks keep memory bounded
-        loc, ri, _ = rm.intersects_location(O[ch], -N[ch], multiple_hits=False)
-        d[ch[ri]] = np.linalg.norm(loc - O[ch][ri], axis=1)
+    P, N, d = _rays(mesh, n_samples)             # shared with the rod-frame detector
     fin = d[np.isfinite(d)]
     if len(fin) < 0.5 * len(P):
         return None

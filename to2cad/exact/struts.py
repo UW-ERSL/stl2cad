@@ -43,8 +43,12 @@ def _intersector(mesh):
 
 
 def _rays(mesh, n, seed=0):
-    """Surface samples, normals and the chord length along the inward normal (inf where none)."""
+    """Surface samples, normals and the chord length along the inward normal (inf where none); kept on the
+    mesh (metadata), so the wire and rod-frame detectors cast the rays once."""
     import trimesh
+    key = ("to2cad_rays", n, seed)
+    if key in mesh.metadata:
+        return mesh.metadata[key]
     P, fi = trimesh.sample.sample_surface(mesh, n, seed=seed)
     N = mesh.face_normals[fi]
     O = P - 1e-6 * float(np.linalg.norm(mesh.extents)) * N
@@ -53,6 +57,7 @@ def _rays(mesh, n, seed=0):
     for ch in np.array_split(np.arange(len(P)), max(1, len(P) // 1000)):
         loc, ri, _ = rm.intersects_location(O[ch], -N[ch], multiple_hits=False)
         d[ch[ri]] = np.linalg.norm(loc - O[ch][ri], axis=1)
+    mesh.metadata[key] = (P, N, d)
     return P, N, d
 
 
@@ -549,8 +554,15 @@ def _parts(res):
         if s.get("taper") and abs(s["r0"] - s["r1"]) > 1e-9:
             struts_.append(cq.Solid.makeCone(float(s["r0"]), float(s["r1"]), L, V(s["p0"]), V(d / L)))
         else:
-            struts_.append(cq.Solid.makeCylinder(float(s["r"]), L, V(s["p0"]), V(d / L)))
-    sph = lambda sp: cq.Solid.makeSphere(float(sp["r"]), V(sp["c"]), angleDegrees1=-90, angleDegrees2=90)
+            cy = cq.Solid.makeCylinder(float(s["r"]), L, V(s["p0"]), V(d / L))
+            struts_.append(cy.rotate(V(s["p0"]), V(s["p1"]), float(s["spin"])) if s.get("spin") else cy)
+
+    def sph(sp):
+        # spin: the sphere's poles and seam turned off the rods' axes (seams on seams: an invalid STEP)
+        x = cq.Solid.makeSphere(float(sp["r"]), angleDegrees1=-90, angleDegrees2=90)
+        if sp.get("spin"):
+            x = x.rotate(V((0, 0, 0)), V((1, 2, 3)), float(sp["spin"]))
+        return x.translate(V(sp["c"]))
     tubes = []
     for t in res["tubes"]:
         base = V(np.asarray(t["c"]) - 0.5 * t["h"] * np.asarray(t["a"]))
@@ -1180,8 +1192,9 @@ def cadquery_code(res, name):
     import json
     data = dict(segs=[dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]),
                            r0=float(s.get("r0", s["r"])), r1=float(s.get("r1", s["r"])),
-                           taper=bool(s.get("taper") and s["r0"] != s["r1"])) for s in res["segs"]],
-                spheres=[dict(c=[float(v) for v in k["c"]], r=float(k["r"]))
+                           taper=bool(s.get("taper") and s["r0"] != s["r1"]), spin=float(s.get("spin", 0.0)))
+                      for s in res["segs"]],
+                spheres=[dict(c=[float(v) for v in k["c"]], r=float(k["r"]), spin=float(k.get("spin", 0.0)))
                          for k in list(res.get("joints", [])) + list(res["spheres"])],
                 tubes=[dict(c=[float(v) for v in t["c"]], a=[float(v) for v in t["a"]], ro=float(t["ro"]),
                             ri=float(t["ri"]), h=float(t["h"])) for t in res["tubes"]])
@@ -1204,9 +1217,13 @@ def build():
         if s["taper"]:
             parts.append(cq.Solid.makeCone(s["r0"], s["r1"], L, V(s["p0"]), d.normalized()))
         else:
-            parts.append(cq.Solid.makeCylinder(s["r"], L, V(s["p0"]), d.normalized()))
+            c = cq.Solid.makeCylinder(s["r"], L, V(s["p0"]), d.normalized())
+            parts.append(c.rotate(V(s["p0"]), V(s["p1"]), s["spin"]) if s.get("spin") else c)
     for k in DATA["spheres"]:
-        parts.append(cq.Solid.makeSphere(k["r"], V(k["c"]), angleDegrees1=-90, angleDegrees2=90))
+        b = cq.Solid.makeSphere(k["r"], angleDegrees1=-90, angleDegrees2=90)
+        if k.get("spin"):               # poles and seam turned off the rods' axes
+            b = b.rotate(V((0, 0, 0)), V((1, 2, 3)), k["spin"])
+        parts.append(b.translate(V(k["c"])))
     for t in DATA["tubes"]:
         a = V(t["a"])
         base = V(t["c"]) - a * (0.5 * t["h"])
