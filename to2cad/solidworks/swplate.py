@@ -145,6 +145,66 @@ def _plate_solid(p):
     return out
 
 
+def _filled(p, union, g, log=print):
+    """Plate faces with the slots between its pieces filled where earlier plates already are (morphological
+    closing of the outline by g, kept only where the filled region lies inside the union so far). The
+    pieces end on faces of the plates that cross them; at an angle that is not a quarter turn, booleans
+    with such coincident faces were wrong (OCC in the stand-in); a filled outline crosses those plates.
+    Returns the faces (the plate's own when nothing is filled or an edge is not a line)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    turns, R = turns_to_z(p["normal"])
+    R = np.asarray(R, float)
+    polys = []
+    for f in p["faces"]:
+        if any(e.geomType() != "LINE" for e in f.Edges()):
+            return p["faces"]
+        rings = []
+        for w in [f.outerWire()] + f.innerWires():
+            es = _clean(_chain([("line", tuple((R @ np.array(e.startPoint().toTuple()))[:2]),
+                                 tuple((R @ np.array(e.endPoint().toTuple()))[:2])) for e in w.Edges()]))
+            rings.append([e[1] for e in es])
+        polys.append(Polygon(rings[0], rings[1:]))
+    if len(polys) < 2:
+        return p["faces"]
+    U = unary_union(polys)
+    M = U.buffer(g, join_style="mitre", mitre_limit=10).buffer(-g, join_style="mitre", mitre_limit=10)
+    D = M.difference(U)
+    if D.area < 1e-6 * max(U.area, 1.0) or M.geom_type != "Polygon":
+        return p["faces"]
+    z0, t = p["c0"], p["c1"] - p["c0"]
+    Q = R.T
+    def face_of(poly):
+        w = lambda ring: cq.Wire.makePolygon([cq.Vector(*(Q @ np.array([x, y, z0])))
+                                              for x, y in list(ring.coords)[:-1]], close=True)
+        return cq.Face.makeFromWires(w(poly.exterior), [w(r) for r in poly.interiors])
+    # the filled region must lie in the earlier plates: points of it (away from its edges, at several levels)
+    # classified against the union (a boolean with it is what goes wrong here)
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+    from OCP.gp import gp_Pnt
+    from shapely.geometry import Point
+    Di = D.buffer(-1e-3 * g)
+    if Di.is_empty:
+        return p["faces"]
+    rng = np.random.default_rng(0)
+    x0, y0, x1, y1 = Di.bounds
+    pts = []
+    while len(pts) < 300:
+        q = rng.uniform((x0, y0), (x1, y1), (2000, 2))
+        pts += [tuple(c) for c in q if Di.contains(Point(c))][:300 - len(pts)]
+    clf = BRepClass3d_SolidClassifier(union.wrapped)
+    out = 0
+    for k, (x, y) in enumerate(pts):
+        z = z0 + t * (0.05 + 0.9 * (k % 10) / 9)
+        clf.Perform(gp_Pnt(*(Q @ np.array([x, y, z]))), 1e-7)
+        out += clf.State() != TopAbs_IN
+    if out:
+        log(f"  slot fill: {out} of {len(pts)} points of the filled region are outside the earlier plates; not filled")
+        return p["faces"]
+    return [face_of(M)]
+
+
 def solidworks_plates_script(dec, name, nd=6):
     plates = dec["plates"]
     axis_of = lambda p: next((k for k in range(3) if abs(abs(p["normal"][k]) - 1) < 1e-9), None)
@@ -159,8 +219,14 @@ def solidworks_plates_script(dec, name, nd=6):
     t3 = lambda q: "(%.5f, %.5f, %.5f)" % tuple(float(x) for x in q)
 
     union, before, entries = None, None, []
+    g = max(q["c1"] - q["c0"] for q in plates)
     for n, i in enumerate(order, 1):
         p = plates[i]
+        if union is not None and axis_of(p) is None and p.get("dir") is None:
+            fs = _filled(p, union, g)
+            if fs is not p["faces"]:
+                p = dict(p, faces=fs)
+                solids[i] = _plate_solid(p)
         union = solids[i] if union is None else union.fuse(solids[i]).clean()
         v, c = mass_props(union)
         entries.append(dict(p=p, name=f"Plate {n} (t {p['c1'] - p['c0']:.4g})", op="add", volume=v, com=np.array(c),
