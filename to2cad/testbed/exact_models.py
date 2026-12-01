@@ -1,17 +1,17 @@
 """Exact CAD test models, one per TO type (types 1-11 of the classification slide; lattices are out of scope). Units mm.
 
-Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
+Each model is written to OUT/NN_type/NAME/ (beside gen_random's cases of that type) as a case folder:
   NAME_envelope.stl          design domain (envelope), with --envelope only
   NAME_design.stl            the exact "TO" part (design)
   NAME.step, NAME_cad.py     the exact part and its CadQuery script, in the truth folder under out/ (cadtrace.truth_dir)
   truth.json                 type number, name, regions, parameters
 
-Usage (from the repository root):  python -m to2cad.testbed.exact_models [OUT]       (default data/exact-generated/regression)
+Usage (from the repository root):  python -m to2cad.testbed.exact_models [OUT]       (default data/exact-generated)
 """
 import json, math, os, sys
 import cadquery as cq
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
 
 TYPES = {1: 'extrude', 2: 'stepped', 3: 'height field', 4: 'sandwich', 5: 'axisymmetric', 6: 'plates',
          7: 'rod frame', 8: 'curved rods', 9: 'shells', 10: 'solid mass', 11: 'hybrid'}   # lattices: out of scope
@@ -341,13 +341,25 @@ MODELS = [(1, 'extrude', m_extrude), (2, 'stepped', m_stepped), (3, 'heightfield
     [(2, 'ribs_rot30', m_ribs_rotated), (11, 'mixed', m_mixed)]
 
 
+def fixed_cases(root):
+    """The case folders below root written by this module (the fixed models; truth.json written before the merge
+    of the generated sets has no generator)."""
+    import glob
+    out = []
+    for f in sorted(glob.glob(os.path.join(root, '**', 'truth.json'), recursive=True)):
+        if json.load(open(f)).get('generator', 'exact_models') == 'exact_models':
+            out.append(os.path.dirname(f))
+    return out
+
+
 def main():
     global SPIN
     from to2cad.testbed import cadtrace
     args = [x for x in sys.argv[1:] if x != '--envelope']
     out = args[0] if args else OUT
     for n, name, f in MODELS:
-        d = os.path.join(out, '%02d_%s' % (n, name))
+        from to2cad.testbed.gen_random import type_folder
+        d = os.path.join(out, type_folder(n), name)          # beside gen_random's cases of that type
         os.makedirs(d, exist_ok=True)
         good = None
         for SPIN in range(6):                                  # the STEP file must read back as written
@@ -375,7 +387,7 @@ def main():
                                 angularTolerance=0.1)
         cq.exporters.export(cq.Workplane().add(part), os.path.join(d, name + '_design.stl'), tolerance=0.02,
                             angularTolerance=0.1)
-        info.update(type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
+        info.update(generator='exact_models', type=n, type_name=TYPES[n], volume=part.Volume(), domain_volume=dom.Volume(),
                     solids=len(part.Solids()))
         json.dump(info, open(os.path.join(d, 'truth.json'), 'w'), indent=1)
         print('%2d %-13s volume %9.0f of %9.0f (%.2f), %d solid(s), CAD script %s, STEP %s' % (

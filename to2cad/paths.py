@@ -1,6 +1,6 @@
 """Where inputs and outputs live. data/ holds inputs only; every output goes to out/, in the same layout:
 
-    data/exact-generated/<set>/<type>/<case>/   ->  out/exact-generated/<set>/<type>/<case>/
+    data/exact-generated/<NN_type>/<case>/      ->  out/exact-generated/<NN_type>/<case>/
     data/exact-real/<part>/                     ->  out/exact-real/<part>/
     data/to-casestudies/<study>/[<case>/]       ->  out/to-casestudies/<study>/[<case>/]
 

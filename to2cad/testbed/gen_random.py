@@ -9,7 +9,7 @@ Each generator draws its dimensions, counts and placements from a seeded RNG, so
 tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric); they are drawn
 within the extrude and axisymmetric sets (mixed). 840 models: 80 per basic type, 20 masses, 100 hybrids.
 
-Usage (from the repository root):  python -m to2cad.testbed.gen_random [OUT] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated/basic)
+Usage (from the repository root):  python -m to2cad.testbed.gen_random [OUT] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated)
 """
 import argparse, json, math, os, sys, traceback
 import numpy as np
@@ -20,7 +20,7 @@ from to2cad.testbed import exact_models
 from to2cad.testbed.exact_models import TYPES, sphere, torus, circle, box, rod
 
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'basic')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
 
 
 def wp(s):
@@ -594,6 +594,13 @@ def status(info):
     elif info.get('spin'):
         s += ' (spin %d)' % info['spin']
     return s
+
+
+def type_folder(t):
+    """The folder of type t in the generated set (the first generator of that type names it: 01_extrude ...);
+    gen_hybrid and exact_models write their cases into the same folders."""
+    n = next(n for n, t_, g, k in GENS if t_ == t)
+    return '%02d_%s' % (t, n)
 
 
 def want_envelope():

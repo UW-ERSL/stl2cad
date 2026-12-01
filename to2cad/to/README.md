@@ -209,7 +209,7 @@ segments: rod, plate, shell, mass, with thick members (an elongated mass segment
 w / t >= 1.5. The method and every threshold are in the module docstring.
 
 `testbed/exact_models.py` writes exact CadQuery models with `truth.json` (type, and patterns where present) to
-data/exact-generated/regression; `to2cad/testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
+data/exact-generated (the fixed models of exact_models); `to2cad/testbed/run_classify.py` classifies each in 8 variants (as given, 3 rotations, units m and in,
 resolution 150 and 300); a model with a "direction" in truth.json must be found along it within 2 deg. Includes
 extrusions tilted 10-45 deg in a box, a rotated row of ribs, and a mixed part (2 plates, 2 planar rod trusses,
 a cylindrical roof shell). Current: 21 models x 8 variants pass. Case studies (labels from the user): cantilever 1-9,
@@ -272,7 +272,7 @@ The rotation is seeded by the case's flat-layout name (`rot_key`: 01_extrude_000
 in the nested layout compare with earlier runs.
 
     python testbed/gen_random.py && python testbed/gen_hybrid.py && python testbed/exact_models.py
-    python testbed/run_random.py data/exact-generated/basic && python testbed/run_random.py data/exact-generated/hybrid
+    python -m to2cad.testbed.run_random data/exact-generated
 
 Results (classify.py at this commit, RES 200, one random rotation each):
 

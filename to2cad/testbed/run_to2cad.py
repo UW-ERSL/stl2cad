@@ -18,7 +18,7 @@ refused the result and wrote no STEP, `failed` when no STEP was written otherwis
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
 Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--out OUT]
-   DIR: data/exact-generated/basic, data/exact-generated/hybrid or data/exact-generated/regression
+   DIR: data/exact-generated (or a part of it)
 """
 import argparse, glob, json, os, re, subprocess, sys, time
 from collections import Counter, defaultdict

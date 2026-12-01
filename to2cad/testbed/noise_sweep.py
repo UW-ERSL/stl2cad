@@ -13,7 +13,7 @@ import argparse, glob, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 
 
-EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
+EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
 BASE = dict(per_t=3, sigma=0.8, iso=0.5, taubin=10, noise=0.1, n_debris=0)
 SWEEP = [('per_t', [6, 4, 3, 2.5, 2, 1.5]), ('sigma', [0.5, 1.0, 1.5, 2.0, 2.5]),
          ('iso', [0.3, 0.4, 0.5, 0.6, 0.7]), ('noise', [0.0, 0.1, 0.2, 0.3])]
@@ -40,8 +40,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('models', nargs='*'); ap.add_argument('--jobs', type=int, default=2)
     a = ap.parse_args()
-    cases = [os.path.dirname(f) for f in sorted(glob.glob(os.path.join(EXACT, '*', 'truth.json')))
-             if not a.models or os.path.basename(os.path.dirname(f)) in a.models]
+    from to2cad.testbed.exact_models import fixed_cases
+    cases = [c for c in fixed_cases(EXACT) if not a.models or os.path.basename(c) in a.models]
     truth = {c: json.load(open(os.path.join(c, 'truth.json')))['type'] for c in cases}
     tmin = {}
     for c in cases:

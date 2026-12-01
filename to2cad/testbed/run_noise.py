@@ -7,7 +7,7 @@ Noise variants (per_t: elements across the thinnest member; sigma: filter, in el
   coarse   per_t 2, sigma 1.0
   wide     per_t 5, sigma 1.5 (heavy rounding)
   rotated  as base, then rotation 1 of run_classify
-The noisy STLs are cached in data/exact-generated/noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
+The noisy STLs are cached in data/exact-generated-noisy/MODEL/VARIANT_design.stl (the envelope stays exact).
 A model passes when every variant gives its type (and direction / patterns as in run_classify); stepped (2) and
 continuous (3) height fields count as one family (a TO filter turns each step into a ramp; see classify.STEPPED),
 and a variant with the other one is marked with "~".
@@ -22,8 +22,8 @@ from to2cad.to import classify
 from to2cad.testbed import tonoise
 from to2cad.testbed.run_classify import rotation, pattern_ok
 
-EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')
-NOISY = os.path.join(EXACT, '..', 'noisy')
+EXACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
+NOISY = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated-noisy')
 VARIANTS = [('base', dict(), None), ('iso 0.4', dict(iso=0.4), None), ('iso 0.6', dict(iso=0.6), None),
             ('coarse', dict(per_t=2, sigma=1.0), None), ('wide', dict(per_t=5, sigma=1.5), None),
             ('rotated', dict(), 'r1')]
@@ -70,8 +70,9 @@ def run(case, tr):
 def main():
     sel = sys.argv[1:]
     out = []
-    for f in sorted(glob.glob(os.path.join(EXACT, '*', 'truth.json'))):
-        case = os.path.dirname(f)
+    from to2cad.testbed.exact_models import fixed_cases
+    for case in fixed_cases(EXACT):
+        f = os.path.join(case, 'truth.json')
         if sel and os.path.basename(case) not in sel:
             continue
         tr = json.load(open(f))

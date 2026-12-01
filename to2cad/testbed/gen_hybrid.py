@@ -12,7 +12,7 @@ Clear cases only, as a person would label them at a glance:
   - members that do not share a node stay at least 4 rod radii apart.
 truth.json lists the members by kind with their volume shares, for a later structure layer.
 
-Usage (from the repository root):  python -m to2cad.testbed.gen_hybrid [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated/hybrid;
+Usage (from the repository root):  python -m to2cad.testbed.gen_hybrid [OUT] [--n 50] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated;
                            cases OUT/TEMPLATE/TEMPLATE_SEED/ with _design.stl (_envelope.stl with --envelope) and truth.json; .step and _cad.py in the truth folder under out/)
 """
 import argparse, json, math, os, sys
@@ -253,7 +253,7 @@ TEMPLATES = [('plate_rods', t_plate_rods, ['plate', 'rod']),
              ('truss_arches', t_truss_arches, ['rod', 'curved rod'])]
 
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'hybrid')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
 
 
 def build(name, fn, kinds, seed, attempts=range(12)):
@@ -287,7 +287,7 @@ def make(job):
     name, seed, out = job
     fn, kinds = next((f, k) for n, f, k in TEMPLATES if n == name)
     base = '%s_%03d' % (name, seed)
-    d = os.path.join(out, name, base)
+    d = os.path.join(out, gen_random.type_folder(11), base)      # with gen_random's hybrids
     if os.path.exists(os.path.join(d, 'truth.json')):
         return d, 'exists'
     try:

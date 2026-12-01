@@ -7,7 +7,7 @@ voxel resolution 150 and 300 (classify.RES is 200). A case passes when every var
 exact input decided by a feature-count route, a type whose route has no more features than a valid route of the
 truth's type (marked r).
 
-Usage (from the repository root):  python -m to2cad.testbed.run_classify [DIR ...]      (default data/exact-generated/regression)
+Usage (from the repository root):  python -m to2cad.testbed.run_classify [DIR ...]      (default data/exact-generated; the fixed models of exact_models)
 Writes classify_report.txt in the mirror under out/ of the first DIR.
 """
 import glob, json, math, os, sys, time
@@ -74,11 +74,12 @@ def run(case, truth):
 
 
 def main():
-    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated', 'regression')]
+    from to2cad.testbed.exact_models import fixed_cases
+    dirs = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')]
     out = []
     for d in dirs:
-        for f in sorted(glob.glob(os.path.join(d, '**', 'truth.json'), recursive=True)):
-            case = os.path.dirname(f)
+        for case in fixed_cases(d):
+            f = os.path.join(case, 'truth.json')
             tr = json.load(open(f))
             t = tr['type']
             row = run(case, tr)

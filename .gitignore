@@ -6,3 +6,4 @@ dist/
 out/
 /data
 /data/exact-generated/
+/data/exact-generated-noisy/
