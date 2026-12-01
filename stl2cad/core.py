@@ -113,6 +113,28 @@ def shape_to_mesh(shape, tolerance=0.05, angular=0.2):
     return mesh
 
 
+def shape_to_mesh_checked(shape, tolerance, angular, log=None):
+    """shape_to_mesh, checked against the solid's surface area: OCC's mesher can leave a face with no
+    triangles (seen on Windows on a 300-face gear), and the missing face then reads as a deviation of
+    many mm. Retried with finer tolerances; the mesh whose area is closest to the solid's is returned."""
+    A = shape.Area()
+    best = None
+    for k, (t, a) in enumerate(((tolerance, angular), (0.5 * tolerance, angular), (0.25 * tolerance, 0.1),
+                                (0.5 * tolerance, 0.5))):
+        m = shape_to_mesh(shape, tolerance=t, angular=a)
+        err = abs(m.area - A) / max(A, 1e-12)
+        if best is None or err < best[0]:
+            best = (err, m)
+        if err <= 0.01:
+            if k and log:
+                log(f"  mesh of the model: retried at tolerance {t:.4g} (a face had no triangles)")
+            break
+    if best[0] > 0.01 and log:
+        log(f"  mesh of the model: its area differs from the solid's by {100 * best[0]:.2f} % "
+            f"(the mesher left faces out); deviations from the model may read large")
+    return best[1]
+
+
 def format_deviation(dev):
     lines = []
     for key in ("ref_to_model", "model_to_ref"):

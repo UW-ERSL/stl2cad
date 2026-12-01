@@ -93,7 +93,9 @@ def run(path, o: Options, log=None, mesh=None):
     log(f"loaded {os.path.basename(path)}: {len(mesh.faces)} triangles, extents "
         f"{np.round(mesh.extents, 3).tolist()} mm, watertight={mesh.is_watertight}")
     from .core import merge_overlapping
+    raw = mesh
     mesh = merge_overlapping(mesh, log)
+    merged = mesh is not raw
     tol = o.tolerance or default_tolerance(mesh)
     spec, sym_report = resolve_symmetry(mesh, o, tol, log)
     mode = o.mode
@@ -166,8 +168,26 @@ def run(path, o: Options, log=None, mesh=None):
         from .brep_helpers import clean_mesh
         clean_mesh(res.shape)
         res.valid = res.shape.isValid()          # checked before meshing (the mesh leaves edge polygons)
-        res.mesh = shape_to_mesh(res.shape, tolerance=max(2e-4 * diag, 0.25 * tol), angular=0.25)
+        from .core import shape_to_mesh_checked
+        res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
         res.deviation = deviation(mesh, res.mesh)
+        if merged and res.mode == "exact":
+            # the union of overlapping shells keeps faces where the shells meet inside the part; points on
+            # them lie inside the model and far from its surface, and are not counted against it
+            import trimesh
+            from .core import closest_distance
+            P, _ = trimesh.sample.sample_surface_even(mesh, 30000, seed=0)
+            dd = closest_distance(res.mesh, P)
+            far = dd > tol
+            inner = np.zeros(len(P), bool)
+            if far.any():
+                inner[far] = res.mesh.contains(P[far])
+            out = dd[~inner]
+            res.deviation["ref_to_model_outer_max"] = float(out.max()) if len(out) else 0.0
+            if inner.any():
+                log(f"  {int(inner.sum())} of {len(P)} points of the merged STL lie inside the model "
+                    f"(faces where the shells meet); outside them, max distance "
+                    f"{res.deviation['ref_to_model_outer_max']:.4f} mm")
     res.extras["input_mesh"] = mesh
     res.extras["symmetry"] = sym_report
     res.extras["rejected"] = rejection(res, tol, o) if res.mode == "exact" else None
@@ -195,7 +215,7 @@ def rejection(res, tol, o):
     why = []
     if not res.valid:
         why.append("invalid solid")
-    far = max(d["ref_to_model"]["max"], d["model_to_ref"]["max"])
+    far = max(d.get("ref_to_model_outer_max", d["ref_to_model"]["max"]), d["model_to_ref"]["max"])
     if far > o.accept_distance * tol:
         why.append(f"max distance {far:.4f} mm > {o.accept_distance:g} x tolerance ({o.accept_distance * tol:.4f} mm)")
     dv = abs(d["volume_model"] - d["volume_ref"]) / d["volume_ref"]
