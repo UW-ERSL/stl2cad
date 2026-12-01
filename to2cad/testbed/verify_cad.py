@@ -23,6 +23,10 @@ Usage (from the repository root):  python -m to2cad.testbed.verify_cad [ROOT] [-
 import argparse, glob, json, os, sys, time, traceback
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'exact-generated')
+# one BLAS thread per process (inherited by the workers): with --jobs N each would start one per core
+for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_v, '1')
+
 STEP_TOL = 1e-6         # relative volume and face-area difference, STEP read back against the script's part
 STL_TOL = 0.01          # mm: distance between the design STL and the script's part, same tessellation
 N_SAMPLE = 3000         # points sampled on each surface
@@ -46,6 +50,15 @@ def mesh_of(shape, tol=0.02, ang=0.1):        # the settings the generators expo
     import numpy as np, trimesh
     v, f = shape.tessellate(tol, ang)
     return trimesh.Trimesh(np.array([p.toTuple() for p in v]), np.array(f), process=False)
+
+
+def distance(mesh, pts, chunk=100):
+    """Largest distance from the points to the mesh surface, in chunks: a long thin facet (a rod's side) is a
+    candidate for many points, and trimesh's candidate arrays for all 3000 points at once reached 10 million
+    rows (a MemoryError with 12 jobs on the rod frames)."""
+    import numpy as np, trimesh
+    return max(float(trimesh.proximity.closest_point(mesh, pts[i:i + chunk])[1].max())
+               for i in range(0, len(pts), chunk))
 
 
 def one(case):
@@ -80,8 +93,7 @@ def one(case):
         rng = np.random.default_rng(0)
         a = stl.sample(N_SAMPLE, seed=rng) if 'seed' in stl.sample.__code__.co_varnames else stl.sample(N_SAMPLE)
         b = pm.sample(N_SAMPLE)
-        d1 = np.abs(trimesh.proximity.signed_distance(pm, a)).max()
-        d2 = np.abs(trimesh.proximity.signed_distance(stl, b)).max()
+        d1, d2 = distance(pm, a), distance(stl, b)
         ef = os.path.join(case, base + '_envelope.stl')
         el = trimesh.load(ef, force='mesh') if os.path.exists(ef) else None     # written only with --envelope
         de = float(np.abs(el.bounds - mesh_of(env).bounds).max()) if el is not None else 0.0   # same tessellation
