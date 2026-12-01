@@ -286,7 +286,8 @@ def save(res, path, o, log=print, out_dir=None):
         res.report += f"\nscript: {kind + ' script, ' + msg if code else 'not written (' + msg + ')'}"
     if o.export_solidworks and res.mode == "exact" and (res.extras.get("prism25") is not None
                                                          or res.extras.get("revolve") is not None
-                                                         or res.extras.get("plates") is not None):
+                                                         or res.extras.get("plates") is not None
+                                                         or res.extras.get("oblique") is not None):
         from to2cad.solidworks.swgen import solidworks_script, solidworks_revolve_script, verify_with_standin
         t0 = time.time()
         swname = base + "_solidworks"
@@ -294,9 +295,9 @@ def save(res, path, o, log=print, out_dir=None):
         try:
             if res.extras.get("revolve") is not None:
                 code = solidworks_revolve_script(res.extras["revolve"], res.shape, swname)
-            elif res.extras.get("plates") is not None:
+            elif res.extras.get("plates") is not None or res.extras.get("oblique") is not None:
                 from to2cad.solidworks.swplate import solidworks_plates_script
-                code = solidworks_plates_script(res.extras["plates"], swname)
+                code = solidworks_plates_script(res.extras.get("plates") or res.extras["oblique"], swname)
             else:
                 code = solidworks_script(res.extras["prism25"], swname)
         except ValueError as e:                  # a feature the generator cannot express
@@ -313,10 +314,6 @@ def save(res, path, o, log=print, out_dir=None):
             msg = f"checked on the CadQuery API stand-in ({m1}) ({time.time() - t0:.1f}s)"
         else:
             msg = "not written: " + (m1 if not ok1 else m2)
-        log("SolidWorks script: " + msg)
-        res.report += "\nSolidWorks script: " + msg
-    if o.export_solidworks and res.mode == "exact" and res.extras.get("oblique") is not None:
-        msg = "not written: an oblique prism has no SolidWorks form yet"
         log("SolidWorks script: " + msg)
         res.report += "\nSolidWorks script: " + msg
     f = os.path.join(out_dir, stem + "_report.txt")

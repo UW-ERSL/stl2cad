@@ -15,7 +15,7 @@ Method:
   4. U is fitted with lines and arcs by the stacked-prism code (prism25) on a straight prism of U, and its face at
      z = a, turned back from the sheared frame (the shear moves nothing in that plane), is the profile.
 reconstruct(mesh, tol) -> Result with extras["oblique"] = dict(plates=[dict(normal=n, c0=a, c1=b, faces, dir=d)],
-trim=(lo, hi)) (the plates format: plates.plates_script builds it; there is no SolidWorks form yet), or None.
+trim=(lo, hi)) (the plates format: plates.plates_script and swplate.solidworks_plates_script build it), or None.
 """
 import numpy as np
 import cadquery as cq

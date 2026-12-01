@@ -1219,6 +1219,16 @@ class FeatureManager:
         if rev:
             d = -d
         solids = []
+        # a direction reference (a line selected with Mark 16): the profile is extruded along it; the depth
+        # is measured along the line (SWMOCK_DIRDEPTH=normal: along the sketch normal)
+        vec = n
+        ref = [e for k, e, mk in getattr(self.model, "ext_sel", []) if k == "segment" and mk == 16]
+        if ref and draft is None:
+            t = np.array((ref[0].endPoint() - ref[0].startPoint()).toTuple())
+            t /= np.linalg.norm(t)
+            if t @ n < 0:
+                t = -t
+            vec = t / (t @ n) if os.environ.get("SWMOCK_DIRDEPTH") == "normal" else t
         if draft is not None:                        # (angle rad, outward): a tapered extrusion
             ang, outward = draft
             out = None
@@ -1255,8 +1265,8 @@ class FeatureManager:
             # always extruded along +n from the lower end: the same solid, but OCC fuses
             # coincident faces (a boss on a flange's end arc) reliably only when they are
             # parametrized alike
-            s = cq.Solid.extrudeLinear(f, cq.Vector(*(n * h)))
-            solids.append(s.translate(cq.Vector(*(n * (start if d > 0 else start - h)))))
+            s = cq.Solid.extrudeLinear(f, cq.Vector(*(vec * h)))
+            solids.append(s.translate(cq.Vector(*(n * start + (0 if d > 0 else -h) * vec))))
         out = solids[0]
         for s in solids[1:]:
             out = out.fuse(s)

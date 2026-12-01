@@ -128,11 +128,19 @@ def _plans(loops):
     return plans, full
 
 
+def _direction(p):
+    """The plate's extrusion direction scaled to a unit component along its normal (the normal itself
+    unless the plate is an oblique prism)."""
+    n = np.asarray(p["normal"], float)
+    d = np.asarray(p.get("dir") if p.get("dir") is not None else n, float)
+    return d / (d @ n)
+
+
 def _plate_solid(p):
     out = None
     t = p["c1"] - p["c0"]
     for f in p["faces"]:
-        s = cq.Solid.extrudeLinear(f, cq.Vector(*(t * np.asarray(p["normal"], float))))
+        s = cq.Solid.extrudeLinear(f, cq.Vector(*(t * _direction(p))))
         out = s if out is None else out.fuse(s)
     return out
 
@@ -144,6 +152,8 @@ def solidworks_plates_script(dec, name, nd=6):
     first = [i for i, p in enumerate(plates) if axis_of(p) is not None]
     if not first:
         raise ValueError("no plate is normal to a frame axis")
+    if any(p.get("dir") is not None for i, p in enumerate(plates) if i != max(first, key=lambda i: solids[i].Volume())):
+        raise ValueError("an oblique plate after the first has no SolidWorks form yet")
     i0 = max(first, key=lambda i: solids[i].Volume())
     order = [i0] + [i for i in range(len(plates)) if i != i0]
     t3 = lambda q: "(%.5f, %.5f, %.5f)" % tuple(float(x) for x in q)
@@ -216,7 +226,8 @@ def solidworks_plates_script(dec, name, nd=6):
          "    dict(",
          f'        name="{e0["name"]} {swgen.AX[k]} {e0["lo"]:.4g} to {e0["hi"]:.4g}", op="add", '
          f"lo={swgen._f(lo0, nd)}, hi={swgen._f(hi0, nd)}, volume={e0['volume']:.4f}, "
-         f"centroid={t3(R0 @ e0['com'])}, holes=False,",
+         f"centroid={t3(R0 @ e0['com'])}, holes=False,"
+         + (f" direction={t3(R0 @ _direction(e0['p']))}," if e0["p"].get("dir") is not None else ""),
          f'        expect="{"fully defined" if full0 else "under defined"}",',
          "        plans=" + repr(swgen._round_plans(plans0)) + ",", "        loops=["]
     for lp in loops0:

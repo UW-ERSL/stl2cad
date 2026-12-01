@@ -1601,10 +1601,34 @@ class SW:
             return 0.0, (0.0, 0.0, 0.0)
         return mp.Volume / MM ** 3, tuple(c / MM for c in mp.CenterOfMass)
 
-    def feature(self, sk, op, z0, z1, expected, centroid, name):
+    def direction_line(self, v, name):
+        """A 3D sketch with one line from the origin along v (model frame): the direction reference of an
+        extrusion that is not normal to its sketch. Returns the line (sketch segment)."""
+        sm = self.model.SketchManager
+        self.model.ClearSelection2(True)
+        sm.Insert3DSketch(False)             # SolidWorks 2025: (False) opens a 3D sketch, (True) closes it
+        settle()
+        sm.AddToDB = True
+        L = 10.0 * SIZE * MM / math.sqrt(sum(c * c for c in v))
+        seg = sm.CreateLine(0.0, 0.0, 0.0, *(c * L for c in v))
+        if seg is None:                      # as in 2D sketches: a line may need another entity first
+            sm.CreateLine(-HELPER_R * MM, -HELPER_R * MM, 0.0, -2 * HELPER_R * MM, -HELPER_R * MM, 0.0)
+            seg = sm.CreateLine(0.0, 0.0, 0.0, *(c * L for c in v))
+        sm.AddToDB = False
+        sm.Insert3DSketch(True)
+        if seg is None:
+            raise RuntimeError(f"{name}: no line for the extrusion direction")
+        f = self.model.FeatureByPositionReverse(0)
+        if f is not None:
+            f.Name = name + " direction"
+        return seg
+
+    def feature(self, sk, op, z0, z1, expected, centroid, name, direction=None):
         """Extruded boss or cut of sketch sk from level z0 to z1. Each combination of direction
         and start-offset side is tried until the part volume and centre of mass equal the
-        expected ones."""
+        expected ones. With a direction (a vector with a positive z component), the extrusion goes
+        along it (a line selected with Mark 16); its depth is tried measured along the line, then
+        along z."""
         fm = self.model.FeatureManager
         h, off = (z1 - z0) * MM, abs(z0) * MM
         t0 = 3 if abs(z0) > 1e-9 else 0      # swStartOffset, or swStartSketchPlane
@@ -1612,10 +1636,19 @@ class SW:
         # cut tries the reversed direction first; the other combinations remain as fall-backs
         first = (True, False) if op == "cut" else (False, True)
         tries = [(d, fl) for fl in (z0 < 0, z0 >= 0) for d in first] if t0 else [(first[0], False), (first[1], False)]
+        seg, depths = None, [h]
+        if direction is not None:
+            seg = self.direction_line(direction, name)
+            depths = [h * math.sqrt(sum(c * c for c in direction)) / direction[2], h]
+        tries = [(rev, flip, dd) for dd in depths for rev, flip in tries]
         nothing = 0
-        for rev, flip in tries:
+        for rev, flip, h in tries:
             self.model.ClearSelection2(True)
             sk.Select2(False, 0)
+            if seg is not None:
+                sd = call0(self.model.SelectionManager, "CreateSelectData")
+                sd.Mark = 16
+                seg.Select4(True, sd)
             if op == "add":
                 f = fm.FeatureExtrusion3(True, False, rev, 0, 0, h, 0.0, False, False, False, False,
                                          0.0, 0.0, False, False, False, False, True, True, True,
@@ -1625,12 +1658,12 @@ class SW:
                                    0.0, 0.0, False, False, False, False, False, True, True,
                                    False, False, False, t0, off, flip, False)
             if f is None:
-                print(f"  try reverse={rev} flip_start={flip}: SolidWorks returned no feature")
+                print(f"  try reverse={rev} flip_start={flip} depth={h / MM:g}: SolidWorks returned no feature")
                 nothing += 1
                 continue
             v, c = self.mass()
             dc = math.dist(c, centroid)
-            print(f"  try reverse={rev} flip_start={flip}: volume {v:.3f} mm^3, centre of mass "
+            print(f"  try reverse={rev} flip_start={flip} depth={h / MM:g}: volume {v:.3f} mm^3, centre of mass "
                   f"({c[0]:.3f}, {c[1]:.3f}, {c[2]:.3f}) mm")
             if abs(v - expected) <= 1e-4 * expected + 1e-3 and dc <= 1e-5 * SIZE + 1e-4:
                 f.Name = name
@@ -1730,7 +1763,8 @@ def build_step(sw, st):
             elif sw.direct and "angle" not in st:    # revolved boss or cut about the y axis
                 v = sw.revolve(sk, st["volume"], st["centroid"], st["name"], cut=st["op"] == "cut")
             else:
-                v = sw.feature(sk, st["op"], st["lo"], st["hi"], st["volume"], st["centroid"], st["name"])
+                v = sw.feature(sk, st["op"], st["lo"], st["hi"], st["volume"], st["centroid"], st["name"],
+                               st.get("direction"))
             break
         except (NoFeature, WrongShape) as ex:
             # a planned relation or dimension can pick the wrong entity (picks by coordinates
