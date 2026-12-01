@@ -232,7 +232,7 @@ union (`manifold3d`).
       codegen/              CadQuery scripts: exact.py (exact models), to.py (TO models)
       solidworks/           SolidWorks scripts; mock/ is the CadQuery stand-in for the SolidWorks API
       to/                   TO classifier and TO reconstruction (skeleton, members, hubs, plates, height fields)
-      testbed/              generators, batch runners (run_to2cad, run_random, verify_cad, regression), reports
+      testbed/              generators, batch runners (run_to2cad, run_random, verify_cad, real_parts), reports
     data/                   inputs only
       exact-generated/      generated cases, <NN_type>/<case>/ (design STL and truth.json; the envelope STL only
                             with --envelope; not in git), from gen_random (randomized, NAME_SEED), gen_hybrid
@@ -250,13 +250,13 @@ overwrites them, so git diff shows what changed. Other outputs under out/ are no
 
 Batch runs, from the repository root:
 
-    python -m to2cad.testbed.regression --jobs 12                   real parts -> out/exact-real
+    python -m to2cad.testbed.real_parts --jobs 12                   real parts -> out/exact-real
     python -m to2cad.testbed.gen_random --jobs 12          [--envelope: for the TO classifier tests]
     python -m to2cad.testbed.gen_hybrid --jobs 12
     python -m to2cad.testbed.exact_models
     python -m to2cad.testbed.run_to2cad data/exact-generated --jobs 12 [--only extrude ...]
                                                                     -> out/exact-generated
-    python -m to2cad.testbed.sw_regression --generate               in SolidWorks -> out/sw
+    python -m to2cad.testbed.sw_real_parts --generate               in SolidWorks -> out/sw
 
 ## Test results
 

@@ -1,10 +1,10 @@
 """Run every SolidWorks script in a folder against real SolidWorks and summarize the results.
 
 Usage (Windows, from the repository root, in the to2cad environment with pywin32):
-    python -m to2cad.testbed.sw_regression                     # run sw_scripts/*_solidworks.py
-    python -m to2cad.testbed.sw_regression --generate          # first regenerate the scripts from data/exact-real/
-    python -m to2cad.testbed.sw_regression --only rack lid     # some parts only
-    python -m to2cad.testbed.sw_regression --save parts        # also save each part as parts/<name>.SLDPRT
+    python -m to2cad.testbed.sw_real_parts                     # run sw_scripts/*_solidworks.py
+    python -m to2cad.testbed.sw_real_parts --generate          # first regenerate the scripts from data/exact-real/
+    python -m to2cad.testbed.sw_real_parts --only rack lid     # some parts only
+    python -m to2cad.testbed.sw_real_parts --save parts        # also save each part as parts/<name>.SLDPRT
 
 --generate runs to2cad on every part in data/exact-real/ whose part.json gives its units
 and copies each <part>_solidworks.py it writes into the scripts folder. Each script runs in its own
@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 # ----------------------------------------------------------------------------- parts list
 def parts_list():
-    """(name, units) of the regression parts: every data/exact-real/<name>/part.json with units."""
+    """(name, units) of the real parts: every data/exact-real/<name>/part.json with units."""
     import json
     out = []
     for f in sorted(glob.glob(os.path.join(ROOT, "data", "exact-real", "*", "part.json"))):
