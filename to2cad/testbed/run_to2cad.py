@@ -17,7 +17,7 @@ accuracy: the STL is written with 0.02 mm chord error and to2cad snaps to clean 
 refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
-Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--out OUT]
+Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--retry failed ...] [--out OUT]
    DIR: data/exact-generated (or a part of it)
 """
 import argparse, glob, json, os, re, subprocess, sys, time
@@ -158,6 +158,7 @@ def main():
     ap.add_argument('--timeout', type=int, default=900, help='seconds per case')
     ap.add_argument('--redo', action='store_true'); ap.add_argument('--report', action='store_true')
     ap.add_argument('--only', nargs='*', help='generators to run')
+    ap.add_argument('--retry', nargs='*', help='run again the cases whose result is one of these (failed, wrong, ...)')
     ap.add_argument('--out', help='output folder (default: the mirror of DIR under out/, see to2cad.paths)')
     a = ap.parse_args()
     from to2cad.paths import out_for
@@ -171,6 +172,12 @@ def main():
             f.writelines(json.dumps(r) + '\n' for r in rows)
     if a.report:
         return report(rows, os.path.join(od, 'to2cad_report.txt'))
+    if a.retry:                                  # the cases whose last result is one of these run again
+        keep = [r for r in rows if not (verdict(r) in a.retry and (not a.only or r.get('generator') in a.only))]
+        print('retrying %d case(s)' % (len(rows) - len(keep)))
+        rows = keep
+        with open(res, 'w') as f:
+            f.writelines(json.dumps(r) + '\n' for r in rows)
     done = {r['case'] for r in rows}
     cases = []
     for t in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True)):
