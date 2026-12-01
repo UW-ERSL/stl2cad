@@ -18,6 +18,7 @@ import numpy as np
 from to2cad.core import Result
 
 AX = "xyz"
+SNAP_MOVED = 0.05      # as in prism25: a snapped profile farther than this x tol from the mesh is compared with the unsnapped one
 
 
 def _axis_candidates(mesh):
@@ -199,18 +200,40 @@ def reconstruct(mesh, tol, log=print):
         prof = _profile(loops, tol, log, UV)
         if prof is None:
             continue
-        L, pts = prof
-        L = snap_loops(L, pts, tol, log=log)
+        L0, pts = prof
+        import copy
+        L = snap_loops(copy.deepcopy(L0), pts, tol, log=log)
         try:
             solid = _solid(L, c, d, e1)
         except Exception as ex:
-            log(f"  revolve about {AX[k]}: solid failed ({type(ex).__name__})")
-            continue
+            # snapping can join two levels closer than tol into a zero-length edge: the profile without it
+            log(f"  revolve about {AX[k]}: solid of the snapped profile failed ({type(ex).__name__}); "
+                f"the profile without snapping is used")
+            try:
+                L, solid = L0, _solid(L0, c, d, e1)
+            except Exception as ex:
+                log(f"  revolve about {AX[k]}: solid failed ({type(ex).__name__})")
+                continue
         if solid is None:
             continue
         valid = solid.isValid()
         vol_err = abs(solid.Volume() / mesh.volume - 1)
         dmax, dback = _distance_check(solid, mesh) if valid else (np.inf, np.inf)
+        if max(dmax, dback) > SNAP_MOVED * tol:
+            # snapping to clean values moves a surface by up to tol: when the profile without it is
+            # closer to the mesh, the part was not drawn to clean values (as in prism25)
+            try:
+                s0 = _solid(L0, c, d, e1)
+            except Exception:
+                s0 = None
+            if s0 is not None and s0.isValid():
+                u1, u2 = _distance_check(s0, mesh)
+                if u1 < 0.5 * dmax or (u1 <= dmax and u2 < 0.5 * dback):
+                    log(f"  revolve: without snapping the mesh is within {u1:.4f} mm of the model, the model "
+                        f"within {u2:.4f} mm of the mesh (snapped: {dmax:.4f}, {dback:.4f} mm); snapping skipped")
+                    L, solid, valid = L0, s0, True
+                    vol_err = abs(solid.Volume() / mesh.volume - 1)
+                    dmax, dback = u1, u2
         n_edges = sum(len(x.edges) for x in L)
         log(f"  revolve about {AX[k]}: {len(L)} profile loop(s), {n_edges} edges, volume error "
             f"{100 * vol_err:.3f} %, max distance mesh->model {dmax:.4f} mm, model->mesh {dback:.4f} mm, "

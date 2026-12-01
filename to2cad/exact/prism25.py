@@ -14,8 +14,9 @@ from to2cad.core import Result
 
 AX = "xyz"
 SNAP_MOVED = 0.05         # snapped fit farther than this x tol from the mesh (either way): the unsnapped fit is tried
+CORNER_DEG = 30.0         # a chain turning more than this at a point (between chords > tol / 4): a corner
 TANGENT_DEG = 15.0        # a junction whose facets turn less than this is a tangent one
-_RULES = dict(refine=True, shallow=True, arc3=True)   # profile-fit rules; _try_axis sets them
+_RULES = dict(refine=True, shallow=True, arc3=True)   # profile-fit rules (arc3: the facet-sag test); _try_axis sets them
 
 
 # ----------------------------------------------------------------------------- detection
@@ -496,6 +497,8 @@ def _full_circle(P, tol):
     sag = r * (1 - np.cos(gap / 2))
     if (d - r).max() > tol or (r - d).max() > tol + sag or gap > np.radians(30):
         return None
+    if _RULES['arc3'] and sag > tol:                    # chords deeper than tol: a polygon, not a circle
+        return None
     Q = np.vstack([P, P[:1]])
     a = np.unwrap(np.arctan2(Q[:, 1] - c[1], Q[:, 0] - c[0]))
     if abs(abs(a[-1] - a[0]) - 2 * np.pi) > 0.2:     # the loop goes once around the centre
@@ -559,12 +562,12 @@ def _full_ellipse(P, tol):
     return dict(c=c, a=a, b=b, ang=ang % np.pi)
 
 
-def _merge_neighbours(Q, pieces, tol):
-    """Neighbouring pieces on one line or on one circle (within tol) joined."""
+def _merge_neighbours(Q, pieces, tol, corner=None):
+    """Neighbouring pieces on one line or on one circle (within tol) joined, except at a corner."""
     merged = [list(pieces[0])]
     for p in pieces[1:]:
         q = merged[-1]
-        if p[0] == q[0]:
+        if p[0] == q[0] and not (corner is not None and corner[p[1]]):
             Qm = Q[q[1]:p[2] + 1]
             if p[0] == "line" and _line_fit(Qm)[2] < tol:
                 q[2] = p[2]
@@ -583,14 +586,17 @@ def fit_chain(Q, tol):
     """Greedy lines and arcs along the ordered open point chain Q; pieces share end points."""
     M = len(Q) - 1
     span = float(np.ptp(Q, axis=0).max())
+    corner = _corners(Q, tol) if _RULES['arc3'] else np.zeros(len(Q), bool)
     pieces, i = [], 0
     while i < M:
         jl = i + 1                                     # longest line from i
-        while jl + 1 <= M and _line_fit(Q[i:jl + 2])[2] < tol:
+        while jl + 1 <= M and not corner[jl] and _line_fit(Q[i:jl + 2])[2] < tol:
             jl += 1
         ja, arc = i + 1, None                          # longest arc from i (at least 3 points)
         j = i + 2
         while j <= M:
+            if corner[j - 1]:
+                break                                  # a piece does not run across a corner
             cc, rr, ee = _circle_fit(Q[i:j + 1])
             if ee >= tol or rr > 20 * span or rr < 2 * tol:
                 if arc is not None or j > i + 2:
@@ -600,9 +606,9 @@ def fit_chain(Q, tol):
             sw = _sweep(Q[i:j + 1], cc)
             if sw is None or abs(sw) > 1.9 * np.pi:
                 break
-            if _RULES['arc3'] and j == i + 2 and rr * (1 - np.cos(abs(sw) / 4)) > tol:
-                j += 1                                 # three points fit a circle whatever they are: when
-                continue                               # a facet's sag exceeds tol, two lines at a corner
+            if _RULES['arc3'] and _max_sag(Q[i:j + 1], cc, rr) > tol:
+                break                                  # a facet of a tessellated arc sags less than tol: with a
+                # larger sag the points are corners of a polygon (three or four of them fit a circle within tol)
             ja, arc = j, dict(c=cc, r=rr)
             j += 1
         if _RULES['shallow'] and arc is not None and ja == jl and ja - i >= 3:
@@ -617,10 +623,10 @@ def fit_chain(Q, tol):
         else:
             pieces.append(["line", i, jl, None])
             i = jl
-    merged = _merge_neighbours(Q, pieces, tol)
+    merged = _merge_neighbours(Q, pieces, tol, corner)
     if _RULES['refine']:
         _refine_breaks(Q, merged, tol)
-    merged = _merge_neighbours(Q, merged, tol)    # a moved break can leave two arcs on one circle
+    merged = _merge_neighbours(Q, merged, tol, corner)    # a moved break can leave two arcs on one circle
     for p in merged:                                  # final parameters on the final ranges
         Qm = Q[p[1]:p[2] + 1]
         if p[0] == "line":
@@ -630,6 +636,26 @@ def fit_chain(Q, tol):
             cc, rr, _ = _circle_fit(Qm)
             p[3] = dict(c=cc, r=rr)
     return [tuple(p) for p in merged]
+
+
+def _corners(Q, tol):
+    """Points of the chain where it turns by more than CORNER_DEG between chords longer than tol / 4: a
+    tessellated arc turns by a facet's step (a few degrees) and a line not at all, so these are corners
+    of the profile, also where a step is shorter than tol (a 0.1 mm step at tol 0.08 mm was smoothed
+    into a slanted line)."""
+    out = np.zeros(len(Q), bool)
+    for k in range(1, len(Q) - 1):
+        u, v = Q[k] - Q[k - 1], Q[k + 1] - Q[k]
+        nu, nv = np.linalg.norm(u), np.linalg.norm(v)
+        if nu > tol / 4 and nv > tol / 4 and u @ v < np.cos(np.radians(CORNER_DEG)) * nu * nv:
+            out[k] = True
+    return out
+
+
+def _max_sag(Q, c, r):
+    """The largest sag r (1 - cos(step / 2)) of the steps between consecutive points about the centre c."""
+    a = np.unwrap(np.arctan2(Q[:, 1] - c[1], Q[:, 0] - c[0]))
+    return float(r * (1 - np.cos(np.abs(np.diff(a)).max() / 2)))
 
 
 def _sse(kind, Q):
