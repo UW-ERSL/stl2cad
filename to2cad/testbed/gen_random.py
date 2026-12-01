@@ -1,7 +1,8 @@
 """Randomized exact test models with known types: N instances per generator, written as case folders
-OUT/NN_TYPE/NAME_SEED/ holding NAME_SEED_design.stl (and NAME_SEED_envelope.stl with --envelope), NAME_SEED.step (the design as an exact
-B-rep), NAME_SEED_cad.py (a CadQuery script that rebuilds design and envelope; cadtrace.py) and truth.json (type,
-parameters, and cad_check: 'exact' when the script reproduces both solids). Units mm.
+OUT/NN_TYPE/NAME_SEED/ holding NAME_SEED_design.stl (and NAME_SEED_envelope.stl with --envelope) and truth.json
+(type, parameters, and cad_check: 'exact' when the script reproduces both solids). The true model goes to the case's
+truth folder under out/ (cadtrace.truth_dir): NAME_SEED.step (the design as an exact B-rep) and NAME_SEED_cad.py (a
+CadQuery script that rebuilds design and envelope; cadtrace.py). Units mm.
 
 Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
 (generator, seed). The type is known by construction. Boundary generators sit near a decision between two

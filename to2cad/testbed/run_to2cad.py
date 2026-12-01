@@ -80,6 +80,11 @@ def parse_report(text):
     return out
 
 
+def truth_dir(case):
+    from to2cad.testbed.cadtrace import truth_dir as td
+    return td(case)
+
+
 def one(job):
     case, rel, timeout, res = job
     tr = json.load(open(os.path.join(case, 'truth.json')))
@@ -104,7 +109,7 @@ def one(job):
     step = os.path.join(res, base + '_exact.step')
     if os.path.exists(step):
         try:
-            out.update({'d_' + k: v for k, v in compare(os.path.join(case, tr['step']), step).items()})
+            out.update({'d_' + k: v for k, v in compare(os.path.join(truth_dir(case), tr['step']), step).items()})
         except Exception as e:
             out['compare_error'] = repr(e)[:200]
     out['result'] = verdict(out)

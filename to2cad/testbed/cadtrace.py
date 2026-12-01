@@ -302,10 +302,18 @@ def step_check(path, shape, tol=1e-6):
     return '; '.join(bad)
 
 
+def truth_dir(case):
+    """Where a generated case's true model lives: <output folder of the case>/truth/ (to2cad.paths.out_for);
+    the case folder under data/ holds only the design STL and truth.json."""
+    import os
+    from to2cad.paths import out_for
+    return os.path.join(out_for(case), 'truth')
+
+
 def save(d, base, tr, part, envelope, source):
-    """Write d/base.step (the design) and d/base_cad.py (a script that rebuilds the design as `part` and the
-    envelope as `envelope`), run the script and compare its solids with the originals. Returns the truth.json
-    entries: the file names, 'cad_check' ('exact' or the mismatches between script and originals) and
+    """Write base.step (the design) and base_cad.py (a script that rebuilds the design as `part` and the
+    envelope as `envelope`) into truth_dir(d), run the script and compare its solids with the originals. Returns
+    the truth.json entries: the file names (in truth_dir), 'cad_check' ('exact' or the mismatches between script and originals) and
     'step_check' ('exact' or the differences between the STEP file read back and the design)."""
     import os
     header = ('"""%s: the design (part) and its envelope, rebuilt by the CadQuery calls of %s.\n\n'
@@ -314,12 +322,14 @@ def save(d, base, tr, part, envelope, source):
     s += ("\nif __name__ == '__main__':\n    import sys\n"
           "    cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else %r)\n"
           % (base + '.step'))
-    open(os.path.join(d, base + '_cad.py'), 'w').write(s)
+    t = truth_dir(d)
+    os.makedirs(t, exist_ok=True)
+    open(os.path.join(t, base + '_cad.py'), 'w').write(s)
     p, e = unwrap(part), unwrap(envelope)
     p = p.val() if isinstance(p, cadquery.Workplane) else p
     e = e.val() if isinstance(e, cadquery.Workplane) else e
-    cadquery.exporters.export(cadquery.Workplane().add(p), os.path.join(d, base + '.step'))
+    cadquery.exporters.export(cadquery.Workplane().add(p), os.path.join(t, base + '.step'))
     bad = check(s, {'part': p, 'envelope': e})
-    sb = step_check(os.path.join(d, base + '.step'), p)
+    sb = step_check(os.path.join(t, base + '.step'), p)
     return dict(step=base + '.step', cad_script=base + '_cad.py', cad_check='exact' if not bad else '; '.join(bad),
                 step_check=sb or 'exact')

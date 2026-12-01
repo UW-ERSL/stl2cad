@@ -3,7 +3,7 @@
 Each model is written to OUT/NN_name/ as a case folder that analyze.py reads:
   NAME_envelope.stl          design domain (envelope), with --envelope only
   NAME_design.stl            the exact "TO" part (design)
-  NAME.step                  the exact part
+  NAME.step, NAME_cad.py     the exact part and its CadQuery script, in the truth folder under out/ (cadtrace.truth_dir)
   truth.json                 type number, name, regions, parameters
 
 Usage (from the repository root):  python -m to2cad.testbed.exact_models [OUT]       (default data/exact-generated/regression)

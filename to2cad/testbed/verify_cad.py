@@ -3,6 +3,7 @@
 For each case folder below ROOT (a truth.json with cad_script), in a worker process that imports only CadQuery,
 NumPy and trimesh (never the generators), with fresh globals for each script:
 
+  (<id>_cad.py and <id>.step are in the case's truth folder, out/.../<case>/truth/; cadtrace.truth_dir)
   1. script  <id>_cad.py runs and defines `part` and `envelope`, valid, with the solids truth.json gives (envelope: one);
   2. step    <id>.step read back has the part's number of solids, is valid, and has the volume and the sorted
              face areas of the script's part, integrated to 1e-9, to STEP_TOL (volume: of the volume; each
@@ -56,7 +57,9 @@ def one(case):
     out = dict(case=case, ok=False)
     try:
         # 1. the script, with fresh globals
-        ns = runpy.run_path(os.path.join(case, tr['cad_script']), run_name='verify_cad')
+        from to2cad.paths import out_for
+        td = os.path.join(out_for(case), 'truth')           # cadtrace.truth_dir, without importing it
+        ns = runpy.run_path(os.path.join(td, tr['cad_script']), run_name='verify_cad')
         part, env = solid(ns['part'], cq), solid(ns['envelope'], cq)
         for name, s, k in (('part', part, tr.get('solids', 1)), ('envelope', env, 1)):
             if not s.isValid() or len(s.Solids()) != k:
@@ -64,7 +67,7 @@ def one(case):
         V = part.Volume()
         out.update(script=True, volume=V)
         # 2. the STEP file
-        step = cq.importers.importStep(os.path.join(case, tr['step'])).val()
+        step = cq.importers.importStep(os.path.join(td, tr['step'])).val()
         n = len(step.Solids())
         (vp, ap), (vs, as_) = props(part), props(step)
         dv = abs(vp - vs) / vp
