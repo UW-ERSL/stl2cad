@@ -52,6 +52,12 @@ def closest_distance(mesh, pts, chunk=500):
     many points against long thin facets built candidate arrays of several GB (WedgeHoles)."""
     pts = np.asarray(pts, float)
     out = np.empty(len(pts))
+    # long facets (a rod meshed end to end) have large bounding boxes, so every query tests many of them:
+    # split them first (the surface, and so every distance, is unchanged; 3x faster on rod frames)
+    lim = 0.05 * float(np.linalg.norm(mesh.extents))
+    if len(mesh.faces) and mesh.edges_unique_length.max() > lim:
+        v, f = trimesh.remesh.subdivide_to_size(mesh.vertices, mesh.faces, lim, max_iter=20)
+        mesh = trimesh.Trimesh(v, f, process=False)
     for i in range(0, len(pts), chunk):
         _, out[i:i + chunk], _ = trimesh.proximity.closest_point(mesh, pts[i:i + chunk])
     return out

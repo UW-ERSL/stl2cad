@@ -69,6 +69,7 @@ def detect(mesh, tol, log=print, n_samples=30000):
     if not segs:
         return None
     V = np.asarray(mesh.vertices, float)
+    F, FN = np.asarray(mesh.faces), np.asarray(mesh.face_normals)
     rods = []
     on = np.zeros(len(V), bool)
     for s in segs:
@@ -78,7 +79,19 @@ def detect(mesh, tol, log=print, n_samples=30000):
         D = V - p0
         t = D @ u
         rad = np.linalg.norm(D - np.outer(t, u), axis=1)
-        sel = (np.abs(rad - s["r"]) < max(ON_SURFACE * tol, 0.05 * s["r"])) & (t > -3 * s["r"]) & (t < L + 3 * s["r"])
+        # the rod's own triangles: long (they run from one end circle to the other) with normals across the
+        # axis; their vertices lie on the cylinder exactly (sphere triangles are short)
+        Fc = np.asarray(mesh.triangles_center) - p0
+        Ft = Fc @ u
+        Fd = np.linalg.norm(Fc - np.outer(Ft, u), axis=1)
+        tv = (V[F] - p0) @ u
+        span = tv.max(1) - tv.min(1)
+        fsel = (np.abs(FN @ u) < 0.05) & (span > 0.5 * L) & (Fd < 1.5 * s["r"]) & (Ft > 0) & (Ft < L)
+        sel = np.zeros(len(V), bool)
+        sel[F[fsel].ravel()] = True
+        if sel.sum() < 12:                  # a finer tessellation: the vertices near the cylinder
+            sel = (np.abs(rad - s["r"]) < max(ON_SURFACE * tol, 0.05 * s["r"])) & (t > -3 * s["r"]) \
+                & (t < L + 3 * s["r"])
         if sel.sum() < 12:
             log(f"  rods: {int(sel.sum())} vertices on a strut's surface")
             return None
@@ -89,7 +102,7 @@ def detect(mesh, tol, log=print, n_samples=30000):
                 break
             D = X - q
             f = np.abs(np.linalg.norm(D - np.outer(D @ w, w), axis=1) - r)
-            keep = f < max(0.5 * f.max(), 1e-4 * tol)
+            keep = f < max(min(0.5 * f.max(), 3 * np.median(f)), 1e-4 * tol)
             if keep.sum() < 12:
                 break
             X = X[keep]
