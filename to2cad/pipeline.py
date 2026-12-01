@@ -306,14 +306,25 @@ def save(res, path, o, log=print, out_dir=None):
             # both default-direction conventions for cuts and bosses must give the same part
             ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False)
             ok2, m2 = verify_with_standin(code, res.shape, tol_, cut_reversed=False, boss_reversed=True)
-        if ok1 and ok2:
+        # plates turned by angles that are not quarter turns: the stand-in's booleans (OCC) can be wrong
+        # where plates meet on coincident faces, so a wrong shape there does not reject the script; it is
+        # written and marked "CadQuery check failed" (SolidWorks' own volume checks still run in it)
+        failed = m1 if not ok1 else m2
+        cq_failed = (code is not None and not (ok1 and ok2) and "WrongShape" in failed
+                     and (res.extras.get("plates") is not None or res.extras.get("oblique") is not None))
+        if ok1 and ok2 or cq_failed:
             f = os.path.join(out_dir, swname + ".py")
             with open(f, "w") as fh:
+                if cq_failed:
+                    fh.write("# CadQuery check failed: the CadQuery API stand-in's booleans failed for this part:\n"
+                             f"# {failed}\n# The script checks volume and centre of mass after every feature in "
+                             "SolidWorks.\n")
                 fh.write(code)
             files.append(f)
-            msg = f"checked on the CadQuery API stand-in ({m1}) ({time.time() - t0:.1f}s)"
+            msg = (f"written, CadQuery check failed ({failed})" if cq_failed else
+                   f"checked on the CadQuery API stand-in ({m1})") + f" ({time.time() - t0:.1f}s)"
         else:
-            msg = "not written: " + (m1 if not ok1 else m2)
+            msg = "not written: " + failed
         log("SolidWorks script: " + msg)
         res.report += "\nSolidWorks script: " + msg
     f = os.path.join(out_dir, stem + "_report.txt")
