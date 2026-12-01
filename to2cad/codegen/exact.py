@@ -97,40 +97,35 @@ def verify(script, ref_shape, tol, timeout=900):
 
 
 def _max_distance(own, other, tol, n=800, seed=0):
-    """Largest distance from area-weighted samples of `own` to `other`. Samples are drawn from a
-    tessellation of `own` and projected onto its exact surface, so chord sag does not count, and
-    zero-area slivers carry no weight."""
-    import trimesh
+    """Largest distance from points of `own` to `other`. The points are vertices of a tessellation of
+    `own` (they lie on its exact surface), drawn with probability proportional to their area. Each is
+    measured to a fine tessellation of `other` (deflection 0.05 tol); only points farther than 0.1 tol
+    from it are measured again to the exact faces of `other`, and the smaller of the two counts (the
+    exact distance can overestimate on a face merged by clean() with an irregular boundary: lever, 1.7 mm
+    for a point on an R16 cylinder face)."""
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.gp import gp_Pnt
-    from to2cad.core import shape_to_mesh
+    from to2cad.core import shape_to_mesh, closest_distance
     import cadquery as cq
     m = shape_to_mesh(own, tolerance=0.25 * tol)
-    P, _ = trimesh.sample.sample_surface_even(m, n, seed=seed)
-    # distances to the boundary faces: to a solid, a point inside it is at distance 0
-    own_s = cq.Compound.makeCompound(own.Faces()).wrapped
-    other_s = cq.Compound.makeCompound(other.Faces()).wrapped
-    # the exact distance can overestimate on a face merged by clean() with an irregular boundary
-    # (lever: one R16 cylinder face over two height ranges gave 1.7 mm for a point on it), so the
-    # smaller of it and the distance to a fine tessellation (deflection 0.05 tol) is taken
-    other_tm = shape_to_mesh(other, tolerance=0.05 * tol)
-    Q, D = [], []
-    for p in P:
-        v = BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex()
-        d0 = BRepExtrema_DistShapeShape(v, own_s)
-        if not d0.IsDone():
-            continue
-        q = d0.PointOnShape2(1)
-        d1 = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(q).Vertex(), other_s)
-        if d1.IsDone():
-            Q.append((q.X(), q.Y(), q.Z()))
-            D.append(d1.Value())
-    if not Q:
+    if len(m.vertices) == 0:
         return 0.0
-    from to2cad.core import closest_distance
-    dt = closest_distance(other_tm, np.array(Q))
-    return float(np.max(np.minimum(np.array(D), dt)))
+    w = np.zeros(len(m.vertices))
+    np.add.at(w, m.faces.ravel(), np.repeat(m.area_faces / 3.0, 3))
+    if w.sum() <= 0:
+        return 0.0
+    rng = np.random.default_rng(seed)
+    Q = m.vertices[rng.choice(len(w), size=min(n, len(w)), replace=False, p=w / w.sum())]
+    dt = closest_distance(shape_to_mesh(other, tolerance=0.05 * tol), Q)
+    far = np.union1d(np.flatnonzero(dt > 0.1 * tol), np.argsort(dt)[-20:])   # and the 20 largest, measured exactly
+    if len(far):
+        other_s = cq.Compound.makeCompound(other.Faces()).wrapped
+        for i in far:
+            d1 = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, Q[i]))).Vertex(), other_s)
+            if d1.IsDone():
+                dt[i] = min(dt[i], d1.Value())
+    return float(dt.max())
 
 
 # ----------------------------------------------------------------------------- feature script

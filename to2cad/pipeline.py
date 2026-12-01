@@ -98,7 +98,8 @@ def run(path, o: Options, log=None, mesh=None):
     mesh = merge_overlapping(mesh, log)
     merged = mesh is not raw
     tol = o.tolerance or default_tolerance(mesh)
-    spec, sym_report = resolve_symmetry(mesh, o, tol, log)
+    # symmetry is found after the wire and rod-frame detectors, which do not use it (12 s on a rod frame)
+    spec, sym_report = None, "not analysed (wires or rod frame)"
     mode = o.mode
     cf_ = coplanar_fraction(mesh)
     res = None
@@ -120,6 +121,8 @@ def run(path, o: Options, log=None, mesh=None):
             res = None
         if res is not None:
             mode = "exact"
+    if res is None:
+        spec, sym_report = resolve_symmetry(mesh, o, tol, log)
     if res is None and mode == "auto":
         mode = "exact" if cf_ > 0.3 else "smooth"
         log(f"auto mode: coplanar-area fraction {cf_:.2f} -> {mode}")
