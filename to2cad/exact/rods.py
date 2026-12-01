@@ -161,13 +161,21 @@ def detect(mesh, tol, log=print, n_samples=30000):
         groups.setdefault(find(a), []).append(a)
     nodes, end_node = [], {}
     rest = ~on
-    for g in groups.values():
+    for g in sorted(groups.values(), key=len, reverse=True):
         members = [ends[a] for a in g]
         if len(members) > 1:
             c0 = struts._ls_point([(rods[i]["q"], rods[i]["u"]) for i, _, _ in members])
         else:                                           # a single rod end: the sphere centre lies on its axis
             i, k, e = members[0]
             c0 = e + (1 if k else -1) * 0.5 * rods[i]["r"] * rods[i]["u"]
+        # ends whose node already has its sphere (a rod that stopped short of it): joined to that node
+        old = [j for j, nd in enumerate(nodes) if nd["sphere"] is not None
+               and np.linalg.norm(c0 - nd["sphere"]["c"]) < nd["sphere"]["r"]]
+        if old:
+            for a in g:
+                end_node[(ends[a][0], ends[a][1])] = old[0]
+            nodes[old[0]]["rods"] += [i for i, _, _ in members]
+            continue
         near = rest & (np.linalg.norm(V - c0, axis=1) < SPHERE_REACH * rmean)
         sphere = None
         if near.sum() < 12:
@@ -177,10 +185,11 @@ def detect(mesh, tol, log=print, n_samples=30000):
             if err <= tol and R > MIN_SPHERE * max(rods[i]["r"] for i, _, _ in members):
                 sphere = dict(c=c, r=R)
                 rest[near] = False
+                rest &= np.abs(np.linalg.norm(V - c, axis=1) - R) > ON_SURFACE * tol   # its far side too
         for a in g:
             end_node[(ends[a][0], ends[a][1])] = len(nodes)
         nodes.append(dict(c=sphere["c"] if sphere else c0, sphere=sphere, rods=[i for i, _, _ in members]))
-    if rest.any():
+    if rest.sum() > max(3, 1e-4 * len(V)):          # a few stray vertices: left to the deviation check
         far = V[rest]
         log(f"  rods: {int(rest.sum())} vertices lie on no rod or node sphere (e.g. {np.round(far[0], 3)})")
         return None
@@ -238,13 +247,16 @@ def reconstruct(mesh, tol, log=print):
     model = detect(mesh, tol, log=log)
     if model is None:
         return None
-    for turn in range(4):
+    for turn in range(6):
         shape = struts.build(model)
         if _reads_back(shape):
             break
-        log(f"  rods: the STEP of the model reads back with another volume; sphere seams turned ({turn + 1})")
+        log(f"  rods: the STEP of the model reads back with another volume; sphere and rod seams turned "
+            f"({turn + 1})")
         for sp in model["spheres"]:
             sp["pole"], sp["seam"] = _orient(sp["us"], turn + 1)
+        for sg in model["segs"]:
+            sg["spin"] = SPIN_ROD + 29.0 * (turn + 1)
     res = Result(shape=shape, mode="exact")
     vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
     res.extras = dict(rods=model, tolerance=tol, volume_error=vol_err, valid=shape.isValid(),

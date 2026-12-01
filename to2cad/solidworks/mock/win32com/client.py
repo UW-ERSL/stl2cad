@@ -860,6 +860,45 @@ def _loops(edges):
 SPHERE_AXIS = (0.2672612, 0.5345225, 0.8017837)
 
 
+def _sphere_fuse(body, sph, es, lines=()):
+    """body + sphere, with the sphere's pole and seam turned until the fuse keeps the volume identity (a sphere is
+    the same solid for every pole; OCC dropped node spheres whose seam met a rod: rod frames). First the pole and
+    seam to2cad chooses for a node sphere (away from the lines that end at its centre), then generic axes."""
+    from OCP.gp import gp_Trsf, gp_Ax3, gp_Pnt, gp_Dir
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    c, r = sph.Center(), next(e for e in es if e.geomType() == "CIRCLE").radius()
+    cc = np.array(c.toTuple())
+    us = []
+    for a, b in lines:
+        for p_, q_ in ((a, b), (b, a)):
+            if np.linalg.norm(p_ - cc) < 1e-6 * max(1.0, r):
+                us.append((q_ - p_) / np.linalg.norm(q_ - p_))
+    cands = []
+    if us:
+        from to2cad.exact.rods import _orient
+        for turn in range(3):
+            z, x = _orient(us, turn)
+            T = gp_Trsf()
+            T.SetTransformation(gp_Ax3(gp_Pnt(*cc), gp_Dir(*z), gp_Dir(*x)), gp_Ax3())
+            s0 = cq.Solid.makeSphere(r, angleDegrees1=-90, angleDegrees2=90)
+            cands.append(cq.Shape.cast(BRepBuilderAPI_Transform(s0.wrapped, T, True).Shape()))
+    for ax in [SPHERE_AXIS, (0.3, -0.8, 0.52), (-0.71, 0.11, 0.69), (0.57, 0.57, -0.59), (0.9, 0.3, 0.3)]:
+        cands.append(cq.Solid.makeSphere(r, c, cq.Vector(*ax), angleDegrees1=-90, angleDegrees2=90))
+    best = None
+    for s_ in cands:
+        r_ = _boolean(body, s_, cut=False)
+        try:
+            want = body.Volume() + s_.Volume() - body.intersect(s_).Volume()
+            err = abs(r_.Volume() - want) / max(want, 1e-9)
+        except Exception:
+            err = 1.0
+        if r_.isValid() and err < 1e-7:
+            return r_
+        if best is None or err < best[0]:
+            best = (err, r_)
+    return best[1]
+
+
 def _sphere(es, a, b):
     """A semicircle closed by its diameter, revolved a full turn about that diameter: the sphere, built with a
     generic axis (frame3d's nodes). OCC's Booleans of a revolved sphere (poles on the revolve axis) with a member
@@ -1157,6 +1196,7 @@ class FeatureManager:
         for _, a, b in lines:
             a, b = K * np.asarray(a, float), K * np.asarray(b, float)
             c = cq.Solid.makeCylinder(r, float(np.linalg.norm(b - a)), cq.Vector(*a), cq.Vector(*(b - a)))
+            c = c.rotate(cq.Vector(*a), cq.Vector(*b), 61.0)      # seam off the node spheres' (same solid)
             body = c if body is None else body.fuse(c)
         before = m.body
         m.body = body if before is None else _boolean(before, body, cut=False)
@@ -1411,7 +1451,15 @@ class FeatureManager:
         sph = _sphere(es, P(a), P(b)) if abs(a1 - 2 * math.pi) < 1e-9 else None
         for _, w, holes in outers:                  # one region at a time (coincident faces)
             part = sph or cq.Solid.revolve(cq.Face.makeFromWires(w, holes), math.degrees(a1), P(a), P(b))
-            body = part if body is None else _boolean(body, part, cut=bool(cut))
+            if body is None:
+                body = part
+            elif sph is not None and not cut:
+                lines = [(K * np.asarray(g.edge[1], float), K * np.asarray(g.edge[2], float))
+                         for f_ in m.features if f_.kind == "ProfileFeature" and getattr(f_.data, "is3d", False)
+                         for g in f_.data.edges if not g.deleted and g.edge[0] == "line"]
+                body = _sphere_fuse(body, part, es, lines)
+            else:
+                body = _boolean(body, part, cut=bool(cut))
         m.body = body
         f = Feature(m, "Revolve", dict(before=before))
         m.features.append(f)

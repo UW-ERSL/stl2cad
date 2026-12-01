@@ -2467,7 +2467,9 @@ def verify_with_standin(script, ref_shape, tol, cut_reversed=True, boss_reversed
         return False, "stand-in run failed: " + tail[0][:200]
     import json
     import re
-    s = cq.importers.importStep(out).val()
+    # the stand-in's exact copy of its body (BREP); its STEP can read back without a node sphere whose seam
+    # meets a rod (rod frames)
+    s = cq.Shape.importBrep(out + ".brep") if os.path.exists(out + ".brep") else cq.importers.importStep(out).val()
     dv = abs(mass_props(s)[0] - mass_props(ref_shape)[0]) / mass_props(ref_shape)[0]
     if not dims:
         dist = max(_max_distance(ref_shape, s, tol), _max_distance(s, ref_shape, tol))

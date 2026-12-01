@@ -109,8 +109,14 @@ def one(job):
         out.update(parse_report(open(rep).read()))
     step = os.path.join(res, base + '_exact.step')
     if os.path.exists(step):
+        # in its own process with a time limit: a comparison that hung (or a worker that died) stopped the run
         try:
-            out.update({'d_' + k: v for k, v in compare(os.path.join(truth_dir(case), tr['step']), step).items()})
+            r = subprocess.run([sys.executable, '-m', 'to2cad.testbed.run_to2cad', '--compare',
+                                os.path.join(truth_dir(case), tr['step']), step], capture_output=True, text=True,
+                               timeout=COMPARE_TIMEOUT, cwd=REPO)
+            out.update({'d_' + k: v for k, v in json.loads(r.stdout.strip().splitlines()[-1]).items()})
+        except subprocess.TimeoutExpired:
+            out['compare_error'] = 'comparison with the truth timed out (%d s)' % COMPARE_TIMEOUT
         except Exception as e:
             out['compare_error'] = repr(e)[:200]
     out['result'] = verdict(out)
@@ -154,7 +160,13 @@ def report(rows, path=None):
     print(text)
 
 
+COMPARE_TIMEOUT = 300
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--compare':       # one comparison, as JSON (see one())
+        print(json.dumps(compare(sys.argv[2], sys.argv[3])))
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument('dir')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -190,9 +202,11 @@ def main():
         if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only):
             cases.append((c, rel, a.timeout, os.path.join(od, rel)))
     print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
-    from multiprocessing import Pool
-    with Pool(a.jobs, maxtasksperchild=20) as p, open(res, 'a') as f:
-        for i, out in enumerate(p.imap_unordered(one, cases), 1):
+    # a process pool that raises (BrokenProcessPool) when a worker dies, where multiprocessing.Pool waited
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    with ProcessPoolExecutor(a.jobs) as p, open(res, 'a') as f:
+        for i, fut in enumerate(as_completed([p.submit(one, c) for c in cases]), 1):
+            out = fut.result()
             f.write(json.dumps(out) + '\n'); f.flush()
             rows.append(out)
             print('%-40s %-6s %-12s SW %-3s %5.0fs' % (out['case'], out['result'], out.get('script', '-'),
