@@ -24,19 +24,27 @@ def _components(mesh, faces):
 
 def _flat_groups(mesh, size):
     """Connected groups of coplanar faces (adjacent faces at angles below 1e-6 rad, every vertex within FLAT of
-    the plane): (n, d, faces) with n the outward unit normal and n.x = d."""
+    the plane): (n, d, faces) with n the outward unit normal and n.x = d. A single face is a group of its own.
+    (The mesh's arrays are read once: trimesh checks its cache on every attribute access, 86 s on 37000 faces.)"""
     import trimesh
-    N = mesh.face_normals
-    V = mesh.vertices
+    N = np.asarray(mesh.face_normals)
+    V = np.asarray(mesh.vertices)
+    F = np.asarray(mesh.faces)
+    A = np.asarray(mesh.area_faces)
     flat_adj = mesh.face_adjacency[mesh.face_adjacency_angles < 1e-6]
     out = []
-    for g in trimesh.graph.connected_components(flat_adj, nodes=np.arange(len(mesh.faces)), min_len=1):
+    for g in trimesh.graph.connected_components(flat_adj, nodes=np.arange(len(F)), min_len=1):
         g = np.asarray(g)
-        n = np.average(N[g], axis=0, weights=mesh.area_faces[g] + 1e-30)
-        if not np.isfinite(n).all() or np.linalg.norm(n) < 0.5:
+        if len(g) == 1:
+            n = N[g[0]]
+            if np.isfinite(n).all() and np.linalg.norm(n) > 0.5:
+                out.append((n, float(V[F[g[0]]].mean(0) @ n), g))
             continue
-        n /= np.linalg.norm(n)
-        P = V[np.unique(mesh.faces[g])]
+        n = (N[g] * (A[g] + 1e-30)[:, None]).sum(0)
+        if not np.isfinite(n).all() or np.linalg.norm(n) < 1e-30:
+            continue
+        n = n / np.linalg.norm(n)
+        P = V[np.unique(F[g])]
         d = float(np.mean(P @ n))
         if np.abs(P @ n - d).max() <= FLAT * size:
             out.append((n, d, g))
@@ -117,17 +125,19 @@ def detect(mesh, tol, log=print):
     V = np.asarray(mesh.vertices, float)
     size = float(np.linalg.norm(mesh.extents))
     groups = _flat_groups(mesh, size)
+    AF, FF = np.asarray(mesh.area_faces), np.asarray(mesh.faces)
+    total = float(AF.sum())
     big = np.zeros(len(mesh.faces), bool)
     for n, d, g in groups:
         if len(g) > 1:
             big[g] = True
     curved = np.flatnonzero(~big)
-    comps = sorted(_components(mesh, curved), key=lambda g: -mesh.area_faces[g].sum())
+    comps = sorted(_components(mesh, curved), key=lambda g: -AF[g].sum())
     ells = []
     for g in comps:
-        if mesh.area_faces[g].sum() < 0.02 * mesh.area:
+        if AF[g].sum() < 0.02 * total:
             break
-        P = V[np.unique(mesh.faces[g])]
+        P = V[np.unique(FF[g])]
         if len(P) < 20:
             continue
         e = _ellipsoid(*_fit_quadric(P))
@@ -149,9 +159,9 @@ def detect(mesh, tol, log=print):
     near = np.array(near)                              # (ellipsoid, vertex)
     planes, face_of = [], np.full(len(mesh.faces), -1)
     for n, d, g in groups:
-        vs = np.unique(mesh.faces[g])
+        vs = np.unique(FF[g])
         on = [k for k in range(len(E)) if near[k, vs].all()]
-        if on and mesh.area_faces[g].sum() < 0.02 * mesh.area and len(g) < 4:
+        if on and AF[g].sum() < 0.02 * total and len(g) < 4:
             face_of[g] = on[0]
             continue
         for p in planes:                               # one plane in pieces
@@ -160,17 +170,19 @@ def detect(mesh, tol, log=print):
                 break
         else:
             planes.append([n, d, list(g)])
+            if len(planes) > 12:                      # another kind of part (see below)
+                return None
     for f in np.flatnonzero(face_of < 0):             # faces not on a plane: on an ellipsoid
         if any(f in p[2] for p in planes):
             continue
-        on = [k for k in range(len(E)) if near[k, mesh.faces[f]].all()]
+        on = [k for k in range(len(E)) if near[k, FF[f]].all()]
         if not on:
             return None
         face_of[f] = on[0]
     # most of the surface on the ellipsoids, and few planes, each of some size: otherwise another kind of part
     # (an extrusion whose one curved patch fits an ellipsoid)
-    if mesh.area_faces[face_of >= 0].sum() < 0.5 * mesh.area or len(planes) > 12 or \
-            any(mesh.area_faces[p[2]].sum() < 1e-3 * mesh.area for p in planes):
+    if AF[face_of >= 0].sum() < 0.5 * total or len(planes) > 12 or \
+            any(AF[p[2]].sum() < 1e-3 * total for p in planes):
         return None
     model_e = []
     for k, (m, U, r) in enumerate(E):
@@ -179,8 +191,8 @@ def detect(mesh, tol, log=print):
             continue
         C = mesh.triangles_center[fe]
         G = ((C - m) @ U.T / r ** 2) @ U                # gradient direction: outward from the centre
-        out = float(np.sum(np.einsum("ij,ij->i", G, mesh.face_normals[fe]) * mesh.area_faces[fe])) > 0
-        fit = float(_distance(V[np.unique(mesh.faces[fe])], (m, U, r)).max())
+        out = float(np.sum(np.einsum("ij,ij->i", G, mesh.face_normals[fe]) * AF[fe])) > 0
+        fit = float(_distance(V[np.unique(FF[fe])], (m, U, r)).max())
         model_e.append(dict(c=m, axes=U, r=r, op="add" if out else "cut", fit=fit))
     adds = [e for e in model_e if e["op"] == "add"]
     if len(adds) != 1:
