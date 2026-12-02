@@ -255,6 +255,11 @@ def run(path, o: Options, log=None, mesh=None):
                     f"{res.deviation['ref_to_model_outer_max']:.4f} mm")
     res.extras["input_mesh"] = mesh
     res.extras["symmetry"] = sym_report
+    if res.mode == "exact":
+        from to2cad.core import step_readback
+        res.extras["step_readback"] = step_readback(res.shape)
+        if res.extras["step_readback"]:
+            log("  STEP: " + res.extras["step_readback"])
     res.extras["rejected"] = rejection(res, tol, o) if res.mode == "exact" else None
     res.extras["tolerance"] = tol
     used = spec if (res.mode == "smooth" or o.symmetry == "manual") else None
@@ -287,6 +292,8 @@ def rejection(res, tol, o):
     dv = abs(d["volume_model"] - d["volume_ref"]) / d["volume_ref"]
     if dv > o.accept_volume:
         why.append(f"volume differs by {100 * dv:.3f} % > {100 * o.accept_volume:g} %")
+    if res.extras.get("step_readback"):
+        why.append(res.extras["step_readback"])
     return "; ".join(why)
 
 

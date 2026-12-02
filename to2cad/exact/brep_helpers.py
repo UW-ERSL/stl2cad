@@ -70,8 +70,11 @@ def cone_face(v, a, t, h):
     return _lateral(BRepPrimAPI_MakeCone(_ax2(base, a), float(r0), float(r1), float(h[1] - h[0])), "CONE")
 
 
+SPHERE_AXIS = (0.0, 0.0, 1.0)     # the poles' axis of the sphere tool faces (exact.reconstruct retries others)
+
+
 def sphere_face(c, r):
-    return _lateral(BRepPrimAPI_MakeSphere(_pnt(c), float(r)), "SPHERE")
+    return _lateral(BRepPrimAPI_MakeSphere(_ax2(c, SPHERE_AXIS), float(r)), "SPHERE")
 
 
 def torus_face(c, a, R, r):

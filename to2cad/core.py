@@ -102,6 +102,32 @@ def heal_via_step(shape):
     return shape
 
 
+def step_readback(shape):
+    """'' if the shape written to STEP reads back as the same solid (one solid, valid, the same volume to 1e-6),
+    else why not. The checks above are made on the shape in memory; the STEP file is what is delivered (a model of
+    two spheres and two tori read back with 0.5 % of its volume, mass_013)."""
+    import os
+    import tempfile
+    import cadquery as cq
+    fd, path = tempfile.mkstemp(suffix=".step")
+    os.close(fd)
+    try:
+        shape.exportStep(path)
+        back = cq.importers.importStep(path).val()
+    except Exception as e:
+        return f"the STEP file does not read back ({type(e).__name__})"
+    finally:
+        os.remove(path)
+    if len(back.Solids()) != len(shape.Solids()):
+        return f"the STEP file reads back as {len(back.Solids())} solid(s), not {len(shape.Solids())}"
+    v0, v1 = mass_props(shape)[0], mass_props(back)[0]
+    if abs(v1 - v0) > 1e-6 * abs(v0):
+        return f"the STEP file reads back with volume {v1:.2f} mm^3, not {v0:.2f}"
+    if shape.isValid() and not back.isValid():
+        return "the STEP file reads back as an invalid solid"
+    return ""
+
+
 def shape_to_mesh(shape, tolerance=0.05, angular=0.2):
     """CadQuery shape -> watertight trimesh (OCC incremental mesher, as used for STL export)."""
     import os

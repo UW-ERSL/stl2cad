@@ -534,7 +534,8 @@ def construction_script(info, name):
     L.append(src[i0:i1].rstrip())
     L.append("")
     L.append(f"NAME = {name!r}")
-    L.append("TWO_PI = 2 * np.pi\n")
+    L.append("TWO_PI = 2 * np.pi")
+    L.append(f"SPHERE_AXIS = {tuple(info.get('sphere_axis', (0.0, 0.0, 1.0)))}   # the poles' axis of the spheres\n")
     kinds = {}
     for sp in specs:
         kinds[sp["kind"]] = kinds.get(sp["kind"], 0) + 1

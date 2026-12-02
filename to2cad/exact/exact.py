@@ -593,6 +593,31 @@ def reconstruct(mesh, opts, spec=None, log=print):
             f"(mesh bodies {mesh.body_count}), volume error {100 * vol_err:.2f} %")
     if solid is None:
         raise RuntimeError("exact reconstruction failed")
+    if any(p.kind == "sphere" for p in prims):
+        # spheres whose pole or seam meets another surface can write to STEP as a solid that reads back
+        # wrong (four fused spheres read back with 0.5 % of their volume, mass_013): the poles' axis is
+        # turned until the STEP file reads back as the solid
+        from to2cad.core import step_readback
+        why = step_readback(solid)
+        for ax in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.2673, 0.5345, 0.8018)):
+            if not why:
+                break
+            log(f"  spheres: {why}; poles along {ax}")
+            BH.SPHERE_AXIS = ax
+            try:
+                cand, cinfo = build_arrangement(mesh, prims, margin, fz, G=G, log=log, tangent_pairs=pairs,
+                                                 separators=opts.get("separators", False))
+                w2 = step_readback(cand)
+                if not w2 and cand.isValid():
+                    solid, info = cand, cinfo
+                    if info is not None:
+                        info["sphere_axis"] = ax
+                    best = abs(cand.Volume() / mesh.volume - 1) if cand.Solids() else 1.0
+                why = w2
+            except Exception as e:
+                why = f"failed ({type(e).__name__})"
+            finally:
+                BH.SPHERE_AXIS = (0.0, 0.0, 1.0)
     if blends:
         from to2cad.exact.fillets import apply_fillets
         t1 = time.time()
