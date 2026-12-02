@@ -86,6 +86,12 @@ def resolve_symmetry(mesh, o, tol, log):
     return (spec if len(group_matrices(spec)) > 1 else None), spec.describe()
 
 
+def _largest_flat(mesh):
+    """Area of the largest flat facet (coplanar connected faces) as a fraction of the surface."""
+    fa = mesh.facets_area
+    return float(fa.max() / mesh.area) if len(fa) else 0.0
+
+
 def run(path, o: Options, log=None, mesh=None):
     log = Log(log)
     t0 = time.time()
@@ -112,7 +118,9 @@ def run(path, o: Options, log=None, mesh=None):
             res = None
         if res is not None:
             mode = "exact"
-    if res is None and mode in ("auto", "exact") and o.rods and cf_ < 0.25:  # rod frames have little flat area
+    # rod frames and bent rods: little flat area, or (a swept tube's quads count as coplanar) no flat facet
+    # larger than 1 % of the surface (prisms and real parts: 10 % or more)
+    if res is None and mode in ("auto", "exact") and o.rods and (cf_ < 0.25 or _largest_flat(mesh) < 0.01):
         from to2cad.exact import rods
         try:
             res = rods.reconstruct(mesh, tol, log=log)

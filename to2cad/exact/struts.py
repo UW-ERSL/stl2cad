@@ -551,7 +551,9 @@ def _parts(res):
         L = float(np.linalg.norm(d))
         if L < 1e-6:
             continue
-        if s.get("taper") and abs(s["r0"] - s["r1"]) > 1e-9:
+        if s.get("m") is not None:                # a bent rod: a circle swept along the arc through m
+            struts_.append(_arc_rod(s))
+        elif s.get("taper") and abs(s["r0"] - s["r1"]) > 1e-9:
             struts_.append(cq.Solid.makeCone(float(s["r0"]), float(s["r1"]), L, V(s["p0"]), V(d / L)))
         else:
             cy = cq.Solid.makeCylinder(float(s["r"]), L, V(s["p0"]), V(d / L))
@@ -608,6 +610,19 @@ def _bore(t):
     V = lambda p: cq.Vector(*map(float, p))
     base = V(np.asarray(t["c"]) - (0.5 * t["h"] + 1.0) * np.asarray(t["a"]))
     return cq.Solid.makeCylinder(float(t["ri"]), float(t["h"]) + 2.0, base, V(t["a"]))
+
+
+def _arc_rod(s):
+    """Round rod along the arc p0 -> m -> p1: its circle swept along the arc (Frenet), the circle's seam turned by
+    spin about the tangent."""
+    import cadquery as cq
+    V = lambda p: cq.Vector(*map(float, p))
+    e = cq.Edge.makeThreePointArc(V(s["p0"]), V(s["m"]), V(s["p1"]))
+    t = e.tangentAt(0)
+    prof = cq.Wire.makeCircle(float(s["r"]), V(s["p0"]), t)
+    if s.get("spin"):
+        prof = prof.rotate(V(s["p0"]), V(s["p0"]) + t, float(s["spin"]))
+    return cq.Solid.sweep(prof, [], cq.Wire.assembleEdges([e]), isFrenet=True)
 
 
 def build(res, log=print, fuzzy=1e-5, bores=True):
@@ -747,7 +762,8 @@ def solidworks_code(res, name):
     every stage's volume is checked against to2cad's CadQuery model."""
     import json
     stages = _stage_volumes(res)
-    cyl = [dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]))
+    cyl = [dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]),
+                **({} if s.get("m") is None else dict(m=[float(v) for v in s["m"]])))
            for s in res["segs"] if not (s.get("taper") and s["r0"] != s["r1"])]
     cones = [dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r0=float(s["r0"]),
                   r1=float(s["r1"])) for s in res["segs"] if s.get("taper") and s["r0"] != s["r1"]]
@@ -862,6 +878,26 @@ class SW:
             raise RuntimeError(f"no 3D sketch line {p0} -> {p1}")
         return self.last(), ln
 
+    def arc3d(self, p0, m, p1):
+        """A 3D sketch with one arc through p0, m and p1 (mm): Create3PointArc(start, end, point on the arc)."""
+        sm = self.model.SketchManager
+        self.model.ClearSelection2(True)
+        for _ in range(3):
+            sm.Insert3DSketch(True)
+            if call0(sm, "ActiveSketch") is not None or call0(self.model, "GetActiveSketch2") is not None:
+                break
+        sm.AddToDB = True
+        arc = None
+        for _ in range(4):
+            arc = sm.Create3PointArc(*(v * MM for v in p0), *(v * MM for v in p1), *(v * MM for v in m))
+            if arc is not None:
+                break
+        sm.AddToDB = False
+        sm.Insert3DSketch(True)
+        if arc is None:
+            raise RuntimeError(f"no 3D sketch arc {p0} -> {m} -> {p1}")
+        return self.last(), arc
+
     def open_sketch(self, plane):
         sm = self.model.SketchManager
         for _ in range(4):
@@ -926,8 +962,9 @@ class SW:
     def strut(self, s, k):
         """Circular-profile sweep along a 3D sketch line; a sweep that runs past its line is deleted and the
         strut is made as a loft between equal circles on planes normal to the line at its ends."""
-        sk, ln = self.line3d(s["p0"], s["p1"])
-        sk.Name = f"Strut {k} line"
+        bent = s.get("m") is not None
+        sk, ln = self.arc3d(s["p0"], s["m"], s["p1"]) if bent else self.line3d(s["p0"], s["p1"])
+        sk.Name = f"Strut {k} {'arc' if bent else 'line'}"
         self.model.ClearSelection2(True)
         sk.Select2(True, 4)
         d = self.fm.CreateDefinition(FM_SWEEP)
@@ -938,6 +975,11 @@ class SW:
         except Exception:
             pass
         f = self.fm.CreateFeature(d)
+        if f is not None and bent:              # a bent rod: no loft to fall back on; the stage check judges it
+            f.Name = f"Strut {k}"
+            return
+        if f is None and bent:
+            raise RuntimeError(f"strut {k}: no sweep along the arc")
         if f is not None:
             try:
                 over = self.overshoot(f, s)
@@ -1199,7 +1241,8 @@ def cadquery_code(res, name):
     import json
     data = dict(segs=[dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]),
                            r0=float(s.get("r0", s["r"])), r1=float(s.get("r1", s["r"])),
-                           taper=bool(s.get("taper") and s["r0"] != s["r1"]), spin=float(s.get("spin", 0.0)))
+                           taper=bool(s.get("taper") and s["r0"] != s["r1"]), spin=float(s.get("spin", 0.0)),
+                           **({} if s.get("m") is None else dict(m=[float(v) for v in s["m"]])))
                       for s in res["segs"]],
                 spheres=[dict(c=[float(v) for v in k["c"]], r=float(k["r"]), spin=float(k.get("spin", 0.0)),
                               **({} if k.get("pole") is None else
@@ -1224,7 +1267,14 @@ def build():
     for s in DATA["segs"]:
         d = V(s["p1"]) - V(s["p0"])
         L = d.Length
-        if s["taper"]:
+        if s.get("m"):                  # a bent rod: its circle swept along the arc p0 -> m -> p1
+            e = cq.Edge.makeThreePointArc(V(s["p0"]), V(s["m"]), V(s["p1"]))
+            t = e.tangentAt(0)
+            prof = cq.Wire.makeCircle(s["r"], V(s["p0"]), t)
+            if s.get("spin"):
+                prof = prof.rotate(V(s["p0"]), V(s["p0"]) + t, s["spin"])
+            parts.append(cq.Solid.sweep(prof, [], cq.Wire.assembleEdges([e]), isFrenet=True))
+        elif s["taper"]:
             parts.append(cq.Solid.makeCone(s["r0"], s["r1"], L, V(s["p0"]), d.normalized()))
         else:
             c = cq.Solid.makeCylinder(s["r"], L, V(s["p0"]), d.normalized())

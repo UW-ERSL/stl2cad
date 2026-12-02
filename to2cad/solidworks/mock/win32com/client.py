@@ -516,6 +516,12 @@ class SketchManager:
             return None
         return self._add(("line", (x1, y1), (x2, y2)))
 
+    def Create3PointArc(self, x1, y1, z1, x2, y2, z2, x3, y3, z3):
+        """Arc from (x1, y1, z1) to (x2, y2, z2) through (x3, y3, z3); 3D sketches only here."""
+        if getattr(self._sk, "is3d", False):
+            return self._add(("arc3", (x1, y1, z1), (x3, y3, z3), (x2, y2, z2)))
+        return None
+
     def CreateCircleByRadius(self, xc, yc, zc, r):
         if self._lazy > 0:
             self._lazy -= 1
@@ -860,6 +866,19 @@ def _loops(edges):
 SPHERE_AXIS = (0.2672612, 0.5345225, 0.8017837)
 
 
+def _path_ends(e):
+    """(end, point just past it along the path) pairs for both ends of a 3D sketch line or arc (mm): the
+    directions in which the path leaves its ends."""
+    if e[0] == "line":
+        a, b = K * np.asarray(e[1], float), K * np.asarray(e[2], float)
+        return [(a, b), (b, a)]
+    a, m_, b = (cq.Vector(*(K * np.asarray(q, float))) for q in e[1:])
+    ed = cq.Edge.makeThreePointArc(a, m_, b)
+    ta, tb = ed.tangentAt(0), ed.tangentAt(1)
+    A, B = np.array(a.toTuple()), np.array(b.toTuple())
+    return [(A, A + np.array(ta.toTuple())), (B, B - np.array(tb.toTuple()))]
+
+
 def _sphere_fuse(body, sph, es, lines=()):
     """body + sphere, with the sphere's pole and seam turned until the fuse keeps the volume identity (a sphere is
     the same solid for every pole; OCC dropped node spheres whose seam met a rod: rod frames). First the pole and
@@ -869,10 +888,9 @@ def _sphere_fuse(body, sph, es, lines=()):
     c, r = sph.Center(), next(e for e in es if e.geomType() == "CIRCLE").radius()
     cc = np.array(c.toTuple())
     us = []
-    for a, b in lines:
-        for p_, q_ in ((a, b), (b, a)):
-            if np.linalg.norm(p_ - cc) < 1e-6 * max(1.0, r):
-                us.append((q_ - p_) / np.linalg.norm(q_ - p_))
+    for p_, q_ in lines:                             # (end, point along the path from it)
+        if np.linalg.norm(p_ - cc) < 1e-6 * max(1.0, r):
+            us.append((q_ - p_) / np.linalg.norm(q_ - p_))
     cands = []
     if us:
         from to2cad.exact.rods import _orient
@@ -1188,15 +1206,22 @@ class FeatureManager:
                  and getattr(o.data, "is3d", False)]
         if len(paths) != 1:
             return None
-        lines = [g.edge for g in paths[0].data.edges if not g.deleted and g.edge[0] == "line"]
+        lines = [g.edge for g in paths[0].data.edges if not g.deleted and g.edge[0] in ("line", "arc3")]
         if not lines:
             return None
         r = 0.5 * d.CircularProfileDiameter * K
         body = None
-        for _, a, b in lines:
-            a, b = K * np.asarray(a, float), K * np.asarray(b, float)
-            c = cq.Solid.makeCylinder(r, float(np.linalg.norm(b - a)), cq.Vector(*a), cq.Vector(*(b - a)))
-            c = c.rotate(cq.Vector(*a), cq.Vector(*b), 61.0)      # seam off the node spheres' (same solid)
+        for e in lines:
+            if e[0] == "arc3":                       # a circle swept along the arc (start, mid, end)
+                a, m_, b = (cq.Vector(*(K * np.asarray(q, float))) for q in e[1:])
+                ed = cq.Edge.makeThreePointArc(a, m_, b)
+                t = ed.tangentAt(0)
+                prof = cq.Wire.makeCircle(r, a, t).rotate(a, a + t, 61.0)
+                c = cq.Solid.sweep(prof, [], cq.Wire.assembleEdges([ed]), isFrenet=True)
+            else:
+                a, b = K * np.asarray(e[1], float), K * np.asarray(e[2], float)
+                c = cq.Solid.makeCylinder(r, float(np.linalg.norm(b - a)), cq.Vector(*a), cq.Vector(*(b - a)))
+                c = c.rotate(cq.Vector(*a), cq.Vector(*b), 61.0)      # seam off the node spheres' (same solid)
             body = c if body is None else body.fuse(c)
         before = m.body
         m.body = body if before is None else _boolean(before, body, cut=False)
@@ -1454,9 +1479,10 @@ class FeatureManager:
             if body is None:
                 body = part
             elif sph is not None and not cut:
-                lines = [(K * np.asarray(g.edge[1], float), K * np.asarray(g.edge[2], float))
+                lines = [_path_ends(g.edge)
                          for f_ in m.features if f_.kind == "ProfileFeature" and getattr(f_.data, "is3d", False)
-                         for g in f_.data.edges if not g.deleted and g.edge[0] == "line"]
+                         for g in f_.data.edges if not g.deleted and g.edge[0] in ("line", "arc3")]
+                lines = [q for pair in lines for q in pair]
                 body = _sphere_fuse(body, part, es, lines)
             else:
                 body = _boolean(body, part, cut=bool(cut))

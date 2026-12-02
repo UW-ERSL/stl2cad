@@ -1,4 +1,5 @@
-"""Rod frames: straight round rods between nodes, a sphere at each node (exact mode).
+"""Rod frames: round rods, straight or bent along circular arcs, between nodes, a sphere at each node (exact
+mode). Straight rods are found by detect, bent ones by detect_bent (tried when detect finds none).
 
 The rods' axes come from the strut detector's centre lines (struts.find_struts); each rod is then fitted to
 the mesh vertices on its surface (axis and radius by least squares), the rods' ends are grouped into nodes,
@@ -14,6 +15,7 @@ from to2cad.exact import struts
 
 ON_SURFACE = 3.0       # x tol: a vertex this close to a fitted surface lies on it
 NODE_GAP = 3.5         # x rod radius: rod ends closer than this share a node
+BENT_NODE_GAP = 6.0    # x rod radius, bent rods: their fitted ends stop farther from the node (nodes are 16 r apart)
 SPHERE_REACH = 3.0     # x rod radius: sphere vertices are looked for within this of the node
 SPIN_ROD = 61.0       # deg: rod seams turned off the sphere seams (with seams on seams the STEP was invalid)
 MIN_SPHERE = 1.05      # x rod radius: a node sphere smaller than this is not a sphere (a bare joint)
@@ -79,6 +81,43 @@ def _orient(us, turn=0):
     return z, x
 
 
+def _leaving(o, c):
+    """Unit direction in which rod o leaves the node centre c: along its line, or along its arc's tangent."""
+    a, b = np.asarray(o["p0"], float), np.asarray(o["p1"], float)
+    q, far = (a, b) if np.allclose(a, c) else (b, a)
+    if o.get("m") is None:
+        d = far - q
+    else:
+        m = np.asarray(o["m"], float)
+        rad = q - _circumcentre(a, m, b)
+        d = (m - q) - ((m - q) @ rad) / (rad @ rad) * rad   # the chord to the mid point, made tangent
+    return d / np.linalg.norm(d)
+
+
+def _circumcentre(a, m, b):
+    u, v = m - a, b - a
+    w = np.cross(u, v)
+    return a + (np.cross(w, u) * (v @ v) + np.cross(v, w) * (u @ u)) / (2 * (w @ w))
+
+
+def _arc_mid(arc, p0, p1, ends):
+    """The point of the arc's circle midway (in angle) between p0 and p1, on the side of the fitted arc
+    (whose ends are ends)."""
+    c, n, rho = arc
+    e1 = (ends[0] - c) - ((ends[0] - c) @ n) * n
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+    ang = lambda p: np.arctan2((p - c) @ e2, (p - c) @ e1)
+    span = ang(ends[1]) % (2 * np.pi)               # the fitted arc runs from angle 0 to span (counterclockwise)
+    a0, a1 = ang(p0) % (2 * np.pi), ang(p1) % (2 * np.pi)
+    if a0 > np.pi + 0.5 * span:                     # p0 a little before angle 0
+        a0 -= 2 * np.pi
+    if a1 < a0:
+        a1 += 2 * np.pi
+    t = 0.5 * (a0 + a1)
+    return c + rho * (np.cos(t) * e1 + np.sin(t) * e2)
+
+
 def detect(mesh, tol, log=print, n_samples=30000):
     """Rods and node spheres of a rod frame, or None when the mesh is not one (a vertex on no fitted surface)."""
     t0 = time.time()
@@ -142,9 +181,19 @@ def detect(mesh, tol, log=print, n_samples=30000):
         t = D @ w
         on |= (np.abs(np.linalg.norm(D - np.outer(t, w), axis=1) - r) < ON_SURFACE * tol) \
             & (t >= tq.min() - tol) & (t <= tq.max() + tol)
+    for x in rods:
+        x["ends"] = [x["q"] + x["t0"] * x["u"], x["q"] + x["t1"] * x["u"]]
+        x["out"] = [-x["u"], x["u"]]
+    return _assemble(V, rods, on, tol, log, t0)
+
+
+def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP):
+    """Nodes, node spheres and the model (struts format) from fitted rods: each rod has r, its two end points
+    (ends) and the outward directions there (out: from the rod past its end); an arc rod also its circle
+    (arc: centre, normal, radius)."""
     rmean = float(np.mean([x["r"] for x in rods]))
     # nodes: rod ends within NODE_GAP r of each other (union-find)
-    ends = [(i, k, rods[i]["q"] + rods[i]["t" + str(k)] * rods[i]["u"]) for i in range(len(rods)) for k in (0, 1)]
+    ends = [(i, k, rods[i]["ends"][k]) for i in range(len(rods)) for k in (0, 1)]
     parent = list(range(len(ends)))
 
     def find(a):
@@ -154,7 +203,7 @@ def detect(mesh, tol, log=print, n_samples=30000):
         return a
     for a in range(len(ends)):
         for b in range(a + 1, len(ends)):
-            if np.linalg.norm(ends[a][2] - ends[b][2]) < NODE_GAP * rmean:
+            if np.linalg.norm(ends[a][2] - ends[b][2]) < gap * rmean:
                 parent[find(a)] = find(b)
     groups = {}
     for a in range(len(ends)):
@@ -164,10 +213,10 @@ def detect(mesh, tol, log=print, n_samples=30000):
     for g in sorted(groups.values(), key=len, reverse=True):
         members = [ends[a] for a in g]
         if len(members) > 1:
-            c0 = struts._ls_point([(rods[i]["q"], rods[i]["u"]) for i, _, _ in members])
+            c0 = struts._ls_point([(e, rods[i]["out"][k]) for i, k, e in members])
         else:                                           # a single rod end: the sphere centre lies on its axis
             i, k, e = members[0]
-            c0 = e + (1 if k else -1) * 0.5 * rods[i]["r"] * rods[i]["u"]
+            c0 = e + 0.5 * rods[i]["r"] * rods[i]["out"][k]
         # ends whose node already has its sphere (a rod that stopped short of it): joined to that node
         old = [j for j, nd in enumerate(nodes) if nd["sphere"] is not None
                and np.linalg.norm(c0 - nd["sphere"]["c"]) < nd["sphere"]["r"]]
@@ -210,18 +259,145 @@ def detect(mesh, tol, log=print, n_samples=30000):
             if nd["sphere"] is not None or len(nd["rods"]) > 1:
                 pts.append(np.asarray(nd["c"], float))      # to the node centre
             else:
-                pts.append(x["q"] + x["t" + str(k)] * x["u"])   # a free, flat end
-        out.append(dict(p0=pts[0], p1=pts[1], r=x["r"], r0=x["r"], r1=x["r"], taper=False, spin=SPIN_ROD))
+                pts.append(x["ends"][k])                        # a free, flat end
+        o = dict(p0=pts[0], p1=pts[1], r=x["r"], r0=x["r"], r1=x["r"], taper=False, spin=SPIN_ROD)
+        if x.get("arc") is not None:                       # through the circle's point midway between the ends
+            o["m"] = _arc_mid(x["arc"], pts[0], pts[1], x["ends"])
+        out.append(o)
     for nd in nodes:
         if nd["sphere"] is not None:
             c = np.asarray(nd["c"], float)
-            us = [(o["p1"] - o["p0"]) / np.linalg.norm(o["p1"] - o["p0"]) * (1 if np.allclose(o["p0"], c) else -1)
-                  for o in out if np.allclose(o["p0"], c) or np.allclose(o["p1"], c)]
+            us = [_leaving(o, c) for o in out if np.allclose(o["p0"], c) or np.allclose(o["p1"], c)]
             nd["sphere"]["us"] = us
             nd["sphere"]["pole"], nd["sphere"]["seam"] = _orient(us)
     log(f"  rods: {len(out)} rods, radii {', '.join('%g' % c for c in classes)}; {len(nodes)} nodes, "
         f"{len(sph)} sphere(s) r {', '.join('%g' % c for c in (sc if sph else []))} ({time.time() - t0:.1f}s)")
     return dict(segs=out, nodes=[], free=[], classes=classes, tubes=[], spheres=sph, fillet=None, joints=[])
+
+
+def _fit_torus(X, c, n, rho, r):
+    """Least-squares tube about a circle (centre c, unit normal n, radius rho) with tube radius r."""
+    from scipy.optimize import least_squares
+    e1 = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+
+    def circ(x):
+        cc = c + x[0] * e1 + x[1] * e2 + x[2] * n
+        w = n + x[3] * e1 + x[4] * e2
+        return cc, w / np.linalg.norm(w)
+
+    def res(x):
+        cc, w = circ(x)
+        D = X - cc
+        h = D @ w
+        rad = np.linalg.norm(D - np.outer(h, w), axis=1)
+        return np.hypot(rad - x[5], h) - x[6]
+    s = least_squares(res, [0, 0, 0, 0, 0, rho, r])
+    cc, w = circ(s.x)
+    return cc, w, float(s.x[5]), float(s.x[6]), float(np.abs(s.fun).max())
+
+
+def _tube(V, c, n, rho):
+    """Distance of V to the circle (c, n, rho) and the angle of each about it (in a frame e1, e2 of its plane)."""
+    D = V - c
+    h = D @ n
+    P = D - np.outer(h, n)
+    rad = np.linalg.norm(P, axis=1)
+    e1 = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+    return np.hypot(rad - rho, h), np.arctan2(P @ e2, P @ e1), e1, e2
+
+
+def _arc_range(th):
+    """(start, length) of the shortest arc of angles that holds every angle in th (radians)."""
+    t = np.sort(np.mod(th, 2 * np.pi))
+    gaps = np.diff(np.r_[t, t[0] + 2 * np.pi])
+    k = int(np.argmax(gaps))
+    start = t[(k + 1) % len(t)]
+    return float(start), float(2 * np.pi - gaps[k])
+
+
+def detect_bent(mesh, tol, log=print, n_samples=30000):
+    """Bent rods (circular arcs, or straight) and node spheres, or None. The rods' centre points (of the local
+    radius the part has most of) are split into connected runs; each run is fitted with a line or a circle,
+    then with the mesh vertices on its tube."""
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    t0 = time.time()
+    P, N, d = struts._rays(mesh, n_samples)
+    ok = np.isfinite(d) & (d < 0.08 * float(np.linalg.norm(mesh.extents)))
+    C, rr = P[ok] - 0.5 * d[ok][:, None] * N[ok], 0.5 * d[ok]
+    if len(rr) < 100:
+        return None
+    h, edges = np.histogram(rr, bins=200)
+    k = int(np.argmax(h))
+    r0 = float(np.median(rr[(rr >= edges[k]) & (rr <= edges[k + 1])]))
+    sel = np.abs(rr - r0) < 0.06 * r0
+    # rods meeting at a node: their runs are split there (the centre points of a node sphere, of a larger local
+    # radius, lie at its centre; rod centre points near them are dropped)
+    big = C[(rr > 1.2 * r0) & (rr < 3 * r0)]
+    if len(big):
+        sel &= cKDTree(big).query(C, distance_upper_bound=2.5 * r0)[0] > 2.5 * r0
+    Cs = C[sel]
+    from scipy.sparse import coo_matrix
+    pr = cKDTree(Cs).query_pairs(0.5 * r0, output_type="ndarray")      # (1.5 r0 in a dok matrix: 4 GB)
+    n_c, lab = connected_components(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(Cs),) * 2),
+                                    directed=False)
+    V = np.asarray(mesh.vertices, float)
+    rods, on = [], np.zeros(len(V), bool)
+    for j in range(n_c):
+        X = Cs[lab == j]
+        if len(X) < 40:
+            continue
+        mu = X.mean(0)
+        _, _, Vt = np.linalg.svd(X - mu)
+        Q = X - mu
+        if np.linalg.norm(Q - np.outer(Q @ Vt[0], Vt[0]), axis=1).max() < 0.15 * r0:
+            log("  rods: a straight run among bent rods (not handled here)")
+            return None
+        n = Vt[2]
+        A = np.c_[2 * (Q @ Vt[0]), 2 * (Q @ Vt[1]), np.ones(len(Q))]
+        sol = np.linalg.lstsq(A, (Q @ Vt[0]) ** 2 + (Q @ Vt[1]) ** 2, rcond=None)[0]
+        c = mu + sol[0] * Vt[0] + sol[1] * Vt[1]
+        rho = float(np.sqrt(sol[2] + sol[0] ** 2 + sol[1] ** 2))
+        dist, th, e1, e2 = _tube(X, c, n, rho)
+        if dist.max() > 0.15 * r0:
+            log(f"  rods: a run of centre points is not a circular arc (off by {dist.max():.3f} mm)")
+            return None
+        start, span = _arc_range(th)
+        # mesh vertices on this tube within its angles (and a little past them)
+        dv, tv, _, _ = _tube(V, c, n, rho)
+        rel = np.mod(tv - start + 4 * r0 / rho, 2 * np.pi)   # the runs stop 2.5 r0 short of the nodes
+        cand = (np.abs(dv - r0) < 0.2 * r0) & (rel < span + 8 * r0 / rho)
+        Xv = V[cand]
+        if len(Xv) < 20:
+            return None
+        cc, w, rh, r, err = _fit_torus(Xv, c, n, rho, r0)
+        for _ in range(30):                          # node-sphere vertices next to the end circles: dropped
+            if err <= 1e-4 * tol:
+                break
+            f = np.abs(_tube(Xv, cc, w, rh)[0] - r)
+            keep = f < max(min(0.5 * f.max(), 3 * np.median(f)), 1e-4 * tol)
+            if keep.sum() < 20:
+                break
+            Xv = Xv[keep]
+            cc, w, rh, r, err = _fit_torus(Xv, cc, w, rh, r)
+        if err > tol:
+            log(f"  rods: a bent rod fits its vertices to {err:.4f} mm only (tol {tol:.4f})")
+            return None
+        dv, tv, f1, f2 = _tube(V, cc, w, rh)
+        rel = np.mod(tv - start + 4 * r / rh, 2 * np.pi)
+        near = (np.abs(dv - r) < ON_SURFACE * tol) & (rel < span + 8 * r / rh)
+        st, sp = _arc_range(tv[near])
+        on |= (np.abs(dv - r) < ON_SURFACE * tol) & (np.mod(tv - st, 2 * np.pi) <= sp + tol / rh)
+        pt = lambda a: cc + rh * (np.cos(a) * f1 + np.sin(a) * f2)
+        tg = lambda a: -np.sin(a) * f1 + np.cos(a) * f2
+        rods.append(dict(r=r, arc=(cc, w, rh), ends=[pt(st), pt(st + sp)], out=[-tg(st), tg(st + sp)]))
+    if not rods:
+        return None
+    return _assemble(V, rods, on, tol, log, t0, gap=BENT_NODE_GAP)
 
 
 def _reads_back(shape):
@@ -245,6 +421,8 @@ def reconstruct(mesh, tol, log=print):
     """Result with the fused rod-frame solid, or None."""
     from to2cad.core import Result
     model = detect(mesh, tol, log=log)
+    if model is None:                                # bent rods (circular arcs)
+        model = detect_bent(mesh, tol, log=log)
     if model is None:
         return None
     for turn in range(6):
