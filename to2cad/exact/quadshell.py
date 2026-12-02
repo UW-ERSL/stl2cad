@@ -16,10 +16,15 @@ FLAT = 1e-6             # x size: a vertex this close to a plane lies on it
 FIT = 1e-6              # x size: a patch fitted this closely is an ellipsoid
 
 
+SMOOTH = 0.15           # rad: adjacent facets of one surface meet at smaller angles (lobes meet at creases)
+
+
 def _components(mesh, faces):
+    """Connected groups of the faces, joined across edges where they meet at less than SMOOTH: the patches of
+    one surface, split where two surfaces meet."""
     import trimesh
-    return [np.asarray(c) for c in trimesh.graph.connected_components(mesh.face_adjacency, nodes=faces,
-                                                                      min_len=1)]
+    adj = mesh.face_adjacency[mesh.face_adjacency_angles < SMOOTH]
+    return [np.asarray(c) for c in trimesh.graph.connected_components(adj, nodes=faces, min_len=1)]
 
 
 def _flat_groups(mesh, size):
@@ -150,9 +155,10 @@ def detect(mesh, tol, log=print):
         return None
     E, near = [], []
     for e in ells:                                     # refitted to every vertex on it
-        e = _ellipsoid(*_fit_quadric(V[_distance(V, e) < 1e-4 * size]))
-        if e is None:
-            return None
+        for k in (1e-4, 1e-5):                        # vertices near it, then on it (a crease's slivers are near)
+            e = _ellipsoid(*_fit_quadric(V[_distance(V, e) < k * size]))
+            if e is None:
+                return None
         e = _canonical(e)
         E.append(e)
         near.append(_distance(V, e) < FIT * size * 10)
@@ -195,53 +201,93 @@ def detect(mesh, tol, log=print):
         fit = float(_distance(V[np.unique(FF[fe])], (m, U, r)).max())
         model_e.append(dict(c=m, axes=U, r=r, op="add" if out else "cut", fit=fit))
     adds = [e for e in model_e if e["op"] == "add"]
-    if len(adds) != 1:
+    if not adds:
         return None
     E = adds + [e for e in model_e if e["op"] == "cut"]
-    model = dict(ellipsoids=[dict(c=e["c"].tolist(), axes=e["axes"].tolist(), r=e["r"].tolist(), op=e["op"])
+    for e in E:                                        # a sphere: built as one (exact), not a scaled sphere
+        if np.ptp(e["r"]) < 1e-6 * size:
+            e["r"] = np.full(3, float(np.mean(e["r"])))
+            e["axes"] = np.eye(3)
+            e["sphere"] = True
+    model = dict(ellipsoids=[dict(c=e["c"].tolist(), axes=e["axes"].tolist(), r=e["r"].tolist(), op=e["op"],
+                                  sphere=bool(e.get("sphere")))
                              for e in E],
                  planes=[dict(n=n.tolist(), d=float(d)) for n, d, _ in planes], size=size)
-    log(f"  ellipsoid shell: {len(E)} ellipsoid(s) ({len(E) - 1} cavity), {len(planes)} plane(s); "
+    ns = sum(bool(e.get("sphere")) for e in E)
+    log(f"  ellipsoids: {len(adds)} of material, {len(E) - len(adds)} cavity ({ns} sphere(s)), {len(planes)} plane(s); "
         f"surfaces fit to {max(e['fit'] for e in E):.2e} mm ({time.time() - t0:.1f}s)")
     return model
 
 
-def _ellipsoid_solid(e):
-    import cadquery as cq
-    U = np.asarray(e["axes"], float)
-    r = np.asarray(e["r"], float)
-    c = np.asarray(e["c"], float)
-    M = U.T @ np.diag(r)                                 # unit sphere -> ellipsoid
-    s = cq.Solid.makeSphere(1.0, angleDegrees1=-90, angleDegrees2=90)
+RUNTIME = r'''
+def ellipsoid(e, spin=0):
+    """A sphere (made as one, turned about (1, 2, 3) by 47 deg x spin: only its seam and poles move) or an
+    ellipsoid (a unit sphere scaled along its axes r and moved to its centre c: a B-spline surface)."""
+    U, r, c = np.asarray(e["axes"]), np.asarray(e["r"]), np.asarray(e["c"])
+    s = cq.Solid.makeSphere(1.0 if not e.get("sphere") else float(r[0]), angleDegrees1=-90, angleDegrees2=90)
+    if e.get("sphere"):
+        if spin:
+            s = s.rotate(cq.Vector(), cq.Vector(1, 2, 3), 47.0 * spin)
+        return s.translate(cq.Vector(*c))
+    M = U.T @ np.diag(r)
     return s.transformGeometry(cq.Matrix([[*M[0], c[0]], [*M[1], c[1]], [*M[2], c[2]]]))
 
 
-def _halfspace(p, size):
-    """Box of side 4 size on the material side of the plane n.x = d (below it)."""
-    import cadquery as cq
-    n = np.asarray(p["n"], float)
-    o = n * p["d"]
+def halfspace(p, size):
+    """Box of side 4 size below the plane n.x = d."""
+    n = np.asarray(p["n"])
     u = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
     u /= np.linalg.norm(u)
-    pl = cq.Plane(origin=cq.Vector(*o), xDir=cq.Vector(*u), normal=cq.Vector(*(-n)))
+    pl = cq.Plane(origin=cq.Vector(*(n * p["d"])), xDir=cq.Vector(*u), normal=cq.Vector(*(-n)))
     L = 4 * size
     return cq.Solid.makeBox(L, L, L, cq.Vector(-L / 2, -L / 2, 0)).moved(cq.Location(pl))
 
 
-def build(model):
-    """The ellipsoid of material less the cavities, then clipped by the planes (in this order: the clipped
+def build(data):
+    """The ellipsoids of material fused, the cavities cut, then clipped by the planes (in this order: the
     ellipsoids are B-spline surfaces, and clipping first gave a volume 4e-5 off)."""
-    E = model["ellipsoids"]
-    s = _ellipsoid_solid(E[0])
-    for e in E[1:]:
-        s = s.cut(_ellipsoid_solid(e))
+    E, spin = data["ellipsoids"], data.get("spin", 0)
+    s = None
+    for e in E:
+        if e["op"] == "add":
+            s = ellipsoid(e, spin) if s is None else s.fuse(ellipsoid(e, spin))
+    for e in E:
+        if e["op"] == "cut":
+            s = s.cut(ellipsoid(e, spin))
     H = None
-    for p in model["planes"]:
-        h = _halfspace(p, model["size"])
+    for p in data["planes"]:
+        h = halfspace(p, data["size"])
         H = h if H is None else H.intersect(h)
     if H is not None:
         s = s.intersect(H)
     return s.clean()
+'''
+_NS = {}
+
+
+def _runtime():
+    if not _NS:
+        import cadquery as cq
+        _NS.update(np=np, cq=cq)
+        exec(RUNTIME, _NS)
+    return _NS
+
+
+def build(model):
+    """The solid; with spheres, turned (model['spin'], 0 to 5) until its STEP file reads back as written (a
+    sphere's pole or seam on another surface can make it read back wrong)."""
+    from to2cad.core import step_readback
+    ns = _runtime()
+    first = None
+    for spin in range(6):
+        s = ns["build"](dict(model, spin=spin))
+        if first is None:
+            first = s
+        if not any(e.get("sphere") for e in model["ellipsoids"]) or not step_readback(s):
+            model["spin"] = spin
+            return s
+    model["spin"] = 0
+    return first
 
 
 def reconstruct(mesh, tol, log=print):
@@ -258,47 +304,18 @@ def reconstruct(mesh, tol, log=print):
 
 
 def cadquery_code(model, name):
-    """CadQuery script: the ellipsoid of material, the cavities cut, clipped by the planes."""
+    """CadQuery script: the ellipsoids of material fused, the cavities cut, clipped by the planes."""
     import json
-    data = dict(ellipsoids=model["ellipsoids"], planes=model["planes"], size=model["size"])
-    return (f'"""{name}: solid between ellipsoids and planes, {len(model["ellipsoids"])} ellipsoid(s) '
-            f'({len(model["ellipsoids"]) - 1} cavity), {len(model["planes"])} plane(s).\n'
-            "Generated by to2cad (ellipsoid shell). Each ellipsoid is a unit sphere scaled along its axes (r) and "
-            "moved to its centre (c);\nthe material is the first ellipsoid less the others, below every plane "
-            'n.x = d."""\nimport json\nimport sys\n\nimport numpy as np\nimport cadquery as cq\n\n'
-            "DATA = json.loads(r'''" + json.dumps(data) + "''')\n" + r'''
+    E = model["ellipsoids"]
+    na = sum(e["op"] == "add" for e in E)
+    data = dict(ellipsoids=E, planes=model["planes"], size=model["size"], spin=model.get("spin", 0))
+    return (f'"""{name}: solid of {na} ellipsoid(s) fused, {len(E) - na} cavity, {len(model["planes"])} '
+            "plane(s).\nGenerated by to2cad (ellipsoids). Each ellipsoid: centre c, axes (rows), semi-axes r, "
+            "op add or cut;\nthe material is the ellipsoids of op add fused, less those of op cut, below every "
+            'plane n.x = d."""\nimport json\nimport sys\n\nimport numpy as np\nimport cadquery as cq\n\n'
+            "DATA = json.loads(r'''" + json.dumps(data) + "''')\n" + RUNTIME + '''
 
-def ellipsoid(e):
-    U, r, c = np.asarray(e["axes"]), np.asarray(e["r"]), np.asarray(e["c"])
-    M = U.T @ np.diag(r)
-    s = cq.Solid.makeSphere(1.0, angleDegrees1=-90, angleDegrees2=90)
-    return s.transformGeometry(cq.Matrix([[*M[0], c[0]], [*M[1], c[1]], [*M[2], c[2]]]))
-
-
-def halfspace(p, size):
-    n = np.asarray(p["n"])
-    u = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
-    u /= np.linalg.norm(u)
-    pl = cq.Plane(origin=cq.Vector(*(n * p["d"])), xDir=cq.Vector(*u), normal=cq.Vector(*(-n)))
-    L = 4 * size
-    return cq.Solid.makeBox(L, L, L, cq.Vector(-L / 2, -L / 2, 0)).moved(cq.Location(pl))
-
-
-def build():
-    E = DATA["ellipsoids"]
-    s = ellipsoid(E[0])
-    for e in E[1:]:
-        s = s.cut(ellipsoid(e))
-    H = None
-    for p in DATA["planes"]:
-        h = halfspace(p, DATA["size"])
-        H = h if H is None else H.intersect(h)
-    if H is not None:
-        s = s.intersect(H)
-    return s.clean()
-
-
-part = build()
+part = build(DATA)
 
 if __name__ == "__main__":
     cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else "part.step")
