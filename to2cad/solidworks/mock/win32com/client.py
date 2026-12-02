@@ -888,8 +888,8 @@ def _sphere_fuse(body, sph, es, lines=()):
     c, r = sph.Center(), next(e for e in es if e.geomType() == "CIRCLE").radius()
     cc = np.array(c.toTuple())
     us = []
-    for p_, q_ in lines:                             # (end, point along the path from it)
-        if np.linalg.norm(p_ - cc) < 1e-6 * max(1.0, r):
+    for p_, q_ in lines:                             # (end, point along the path from it): paths ending in the sphere
+        if np.linalg.norm(p_ - cc) < r:
             us.append((q_ - p_) / np.linalg.norm(q_ - p_))
     cands = []
     if us:

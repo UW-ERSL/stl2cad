@@ -263,6 +263,12 @@ def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP):
         o = dict(p0=pts[0], p1=pts[1], r=x["r"], r0=x["r"], r1=x["r"], taper=False, spin=SPIN_ROD)
         if x.get("arc") is not None:                       # through the circle's point midway between the ends
             o["m"] = _arc_mid(x["arc"], pts[0], pts[1], x["ends"])
+            # a bent rod stops halfway between a node sphere's centre and where its end disc would leave the sphere
+            tr = []
+            for k in (0, 1):
+                sp = nodes[end_node[(i, k)]]["sphere"]
+                tr.append(0.5 * float(np.sqrt(max(sp["r"] ** 2 - x["r"] ** 2, 0.0))) if sp is not None else 0.0)
+            o["trim"] = tuple(tr)
         out.append(o)
     for nd in nodes:
         if nd["sphere"] is not None:

@@ -612,16 +612,49 @@ def _bore(t):
     return cq.Solid.makeCylinder(float(t["ri"]), float(t["h"]) + 2.0, base, V(t["a"]))
 
 
+def _trimmed(s):
+    """The rod with a bent rod's points moved to its trimmed arc (scripts draw that arc)."""
+    if s.get("m") is None or not any(s.get("trim", (0, 0))):
+        return s
+    a, m, b = bent_points(s)
+    return dict(s, p0=a, m=m, p1=b, trim=(0.0, 0.0))
+
+
+def bent_points(s):
+    """(start, mid, end) of a bent rod's arc, its ends moved along the arc by s["trim"] (mm at each end): a rod
+    that ends inside a node sphere stops short of the sphere's centre, where the end discs of all its rods met
+    (OCC left those discs inside the fused solid: curved_006)."""
+    a, m, b = (np.asarray(s[k], float) for k in ("p0", "m", "p1"))
+    t0, t1 = s.get("trim", (0.0, 0.0))
+    if not (t0 or t1):
+        return a, m, b
+    u, v = m - a, b - a
+    w = np.cross(u, v)
+    c = a + (np.cross(w, u) * (v @ v) + np.cross(v, w) * (u @ u)) / (2 * (w @ w))
+    n = w / np.linalg.norm(w)
+    rho = float(np.linalg.norm(a - c))
+    e1 = (a - c) / rho
+    e2 = np.cross(n, e1)
+    ang = lambda p: np.arctan2((p - c) @ e2, (p - c) @ e1) % (2 * np.pi)
+    am, ab = ang(m), ang(b)
+    if am > ab:                                   # the arc runs clockwise in this frame
+        e2, am, ab = -e2, 2 * np.pi - am, 2 * np.pi - ab
+    s0, s1 = t0 / rho, ab - t1 / rho
+    pt = lambda t: c + rho * (np.cos(t) * e1 + np.sin(t) * e2)
+    return pt(s0), pt(0.5 * (s0 + s1)), pt(s1)
+
+
 def _arc_rod(s):
     """Round rod along the arc p0 -> m -> p1: its circle swept along the arc (Frenet), the circle's seam turned by
     spin about the tangent."""
     import cadquery as cq
     V = lambda p: cq.Vector(*map(float, p))
-    e = cq.Edge.makeThreePointArc(V(s["p0"]), V(s["m"]), V(s["p1"]))
+    a, m, b = bent_points(s)
+    e = cq.Edge.makeThreePointArc(V(a), V(m), V(b))
     t = e.tangentAt(0)
-    prof = cq.Wire.makeCircle(float(s["r"]), V(s["p0"]), t)
+    prof = cq.Wire.makeCircle(float(s["r"]), V(a), t)
     if s.get("spin"):
-        prof = prof.rotate(V(s["p0"]), V(s["p0"]) + t, float(s["spin"]))
+        prof = prof.rotate(V(a), V(a) + t, float(s["spin"]))
     return cq.Solid.sweep(prof, [], cq.Wire.assembleEdges([e]), isFrenet=True)
 
 
@@ -629,7 +662,15 @@ def build(res, log=print, fuzzy=1e-5, bores=True):
     """Fused CadQuery solid of struts (cylinders, cones), joint spheres, knobs (spheres) and tubes; no
     fillets; the tube bores cut (struts reaching into a bore are cut back by it)."""
     P = _parts(res)
-    shape = _fuse(None, P["struts"] + P["joints"] + P["knobs"] + P["tubes"], fuzzy)
+    parts = P["struts"] + P["joints"] + P["knobs"] + P["tubes"]
+    if any(s.get("m") is not None for s in res["segs"]):
+        # bent rods: fused one at a time (a single fuse of all the swept rods and spheres left rod end discs
+        # inside and gave 2 solids: curved_003, 006)
+        shape = parts[0]
+        for p in parts[1:]:
+            shape = shape.fuse(p)
+    else:
+        shape = _fuse(None, parts, fuzzy)
     try:
         cleaned = shape.clean()             # merging faces can fail or leave an invalid solid: then not used
         if cleaned.isValid():
@@ -737,12 +778,18 @@ def _stage_volumes(res):
     """Expected part volumes after each SolidWorks stage (CadQuery): struts, joint spheres, knobs, each tube,
     each bore. Each stage is fused onto the previous stage's solid (one Boolean per stage)."""
     P = _parts(res)
-    shape = _fuse(None, P["struts"])
+    fuse = _fuse
+    if any(s.get("m") is not None for s in res["segs"]):      # bent rods: one part at a time (see build)
+        def fuse(shape, parts):
+            for p in parts:
+                shape = p if shape is None else shape.fuse(p)
+            return shape
+    shape = fuse(None, P["struts"])
     out = [("struts", float(shape.Volume()))]
     if P["joints"]:
-        shape = _fuse(shape, P["joints"])
+        shape = fuse(shape, P["joints"])
         out.append(("joints", float(shape.Volume())))
-    shape = _fuse(shape, P["knobs"])
+    shape = fuse(shape, P["knobs"])
     out.append(("knobs", float(shape.Volume())))
     for k, tb in enumerate(P["tubes"]):
         shape = _fuse(shape, [tb])
@@ -764,7 +811,7 @@ def solidworks_code(res, name):
     stages = _stage_volumes(res)
     cyl = [dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]),
                 **({} if s.get("m") is None else dict(m=[float(v) for v in s["m"]])))
-           for s in res["segs"] if not (s.get("taper") and s["r0"] != s["r1"])]
+           for s in map(_trimmed, res["segs"]) if not (s.get("taper") and s["r0"] != s["r1"])]
     cones = [dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r0=float(s["r0"]),
                   r1=float(s["r1"])) for s in res["segs"] if s.get("taper") and s["r0"] != s["r1"]]
     knobs = [dict(c=[float(v) for v in k["c"]], r=float(k["r"])) for k in res["spheres"]]
@@ -1239,6 +1286,7 @@ if __name__ == "__main__":
 def cadquery_code(res, name):
     """CadQuery script of the strut model (no joint fillets): one fused solid, exported as STEP."""
     import json
+    res = dict(res, segs=[_trimmed(s) for s in res["segs"]])
     data = dict(segs=[dict(p0=[float(v) for v in s["p0"]], p1=[float(v) for v in s["p1"]], r=float(s["r"]),
                            r0=float(s.get("r0", s["r"])), r1=float(s.get("r1", s["r"])),
                            taper=bool(s.get("taper") and s["r0"] != s["r1"]), spin=float(s.get("spin", 0.0)),
@@ -1293,16 +1341,21 @@ def build():
         a = V(t["a"])
         base = V(t["c"]) - a * (0.5 * t["h"])
         parts.append(cq.Solid.makeCylinder(t["ro"], t["h"], base, a).cut(cq.Solid.makeCylinder(t["ri"], t["h"], base, a)))
-    A, B = TopTools_ListOfShape(), TopTools_ListOfShape()
-    A.Append(parts[0].wrapped)
-    for p in parts[1:]:
-        B.Append(p.wrapped)
-    op = BRepAlgoAPI_Fuse()
-    op.SetArguments(A)
-    op.SetTools(B)
-    op.SetFuzzyValue(1e-5)
-    op.Build()
-    shape = cq.Shape.cast(op.Shape())
+    if any(s.get("m") for s in DATA["segs"]):  # bent rods: fused one at a time
+        shape = parts[0]
+        for p in parts[1:]:
+            shape = shape.fuse(p)
+    else:
+        A, B = TopTools_ListOfShape(), TopTools_ListOfShape()
+        A.Append(parts[0].wrapped)
+        for p in parts[1:]:
+            B.Append(p.wrapped)
+        op = BRepAlgoAPI_Fuse()
+        op.SetArguments(A)
+        op.SetTools(B)
+        op.SetFuzzyValue(1e-5)
+        op.Build()
+        shape = cq.Shape.cast(op.Shape())
     try:
         cleaned = shape.clean()             # merging faces can fail or leave an invalid solid: then not used
         if cleaned.isValid():
