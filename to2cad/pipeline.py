@@ -216,6 +216,16 @@ def run(path, o: Options, log=None, mesh=None):
                                                  p95=float(np.percentile(dd, 95)), max=float(dd.max()))
             res.deviation["model_to_ref_unused"] = True
             log(f"  height field: STL vertices to the model's faces: max {dd.max():.4f} mm (exact distances)")
+            # the STL's own volume differs from the part's by its chord error (over 1 % on strongly curved
+            # plates): the volume check uses the volume of the surface through the STL's vertices instead
+            if len(mesh.faces) <= 20000:
+                from to2cad.codegen.exact import surface_volume
+                vs, sag = surface_volume(mesh, res.shape)
+                log(f"  height field: STL volume {mesh.volume:.2f}, with the chord error over each triangle "
+                    f"{vs:.2f} mm^3 (largest chord error {sag:.4f} mm)")
+                from to2cad.core import mass_props
+                res.deviation["volume_ref"] = vs
+                res.deviation["volume_model"] = float(mass_props(res.shape)[0])   # exact, not of its mesh
         if merged and res.mode == "exact":
             # the union of overlapping shells keeps faces where the shells meet inside the part; points on
             # them lie inside the model and far from its surface, and are not counted against it

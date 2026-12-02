@@ -96,18 +96,37 @@ def verify(script, ref_shape, tol, timeout=900):
     return True, f"verified: volume {100 * dv:.4f} %, max distance {dmax:.4f} mm"
 
 
-def _exact_distances(P, shape):
-    """Distances (mm) of the points P to the faces of shape (OCC's exact point-to-shape distance)."""
+def _exact_distances(P, shape, closest=False):
+    """Distances (mm) of the points P to the faces of shape (OCC's exact point-to-shape distance); with
+    closest=True also the closest points."""
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.gp import gp_Pnt
     import cadquery as cq
     faces = cq.Compound.makeCompound(shape.Faces()).wrapped
     out = np.empty(len(P))
+    Q = np.array(P, float)
     for i, p in enumerate(P):
         d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex(), faces)
         out[i] = d.Value() if d.IsDone() else np.inf
-    return out
+        if closest and d.IsDone():
+            q = d.PointOnShape2(1)
+            Q[i] = (q.X(), q.Y(), q.Z())
+    return (out, Q) if closest else out
+
+
+def surface_volume(mesh, shape):
+    """Volume (mm^3) enclosed by the surface that the STL's triangles approximate, when their vertices lie on
+    the faces of shape: the STL's volume plus, for each triangle, the volume between it and the surface over
+    it. That surface is taken as quadratic over the triangle, zero at its corners, so the mean offset is 3/4
+    of the offset at the centroid (measured along the triangle's outward normal to the closest point of
+    shape). Also returns the largest offset (the chord error)."""
+    C = np.asarray(mesh.triangles_center, float)
+    N = np.asarray(mesh.face_normals, float)
+    A = np.asarray(mesh.area_faces, float)
+    _, Q = _exact_distances(C, shape, closest=True)
+    h = np.einsum("ij,ij->i", Q - C, N)
+    return float(mesh.volume + 0.75 * np.sum(h * A)), float(np.abs(h).max())
 
 
 def _max_distance(own, other, tol, n=800, seed=0):

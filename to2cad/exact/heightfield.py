@@ -32,6 +32,59 @@ def _curve(ys, zs, n=1500):
     return Q[:, 1], Q[:, 2]
 
 
+def _curve_u(ys, zs, u):
+    """(y, z) of the spline through (ys, zs) at the normalized parameters u (0 to 1 over the curve's own parameter
+    range): the correspondence of the ruling lines of a ruled loft."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    e = _spline([(0.0, y, z) for y, z in zip(ys, zs)])
+    c = BRepAdaptor_Curve(e.wrapped)
+    t0, t1 = c.FirstParameter(), c.LastParameter()
+    Q = np.array([(p.Y(), p.Z()) for p in (c.Value(t0 + (t1 - t0) * v) for v in u)])
+    return Q[:, 0], Q[:, 1]
+
+
+def _refit_from_spans(xs, zs, idx, P, y0, y1):
+    """Heights of the sections idx refitted together to the vertices P (x, y, z) of the surface on the spans
+    next to them, the other sections' heights fixed: for sections whose own vertices do not fix their splines
+    (the STL drew a nearly straight section curve as one segment). A point of the ruled surface between sections
+    i and j at the fraction a of the way is (1 - a) C_i(u) + a C_j(u), u the curves' normalized parameter.
+    Returns (heights of all sections, max error)."""
+    from scipy.optimize import least_squares
+    n = len(zs[0])
+    ys = np.linspace(y0, y1, n)
+    u = np.linspace(0, 1, 400)
+    idx = list(idx)
+    spans = []
+    for k in range(len(xs) - 1):
+        if k not in idx and k + 1 not in idx:
+            continue
+        a, b = xs[k], xs[k + 1]
+        Q = P[(P[:, 0] > a + 1e-6 * (b - a)) & (P[:, 0] < b - 1e-6 * (b - a))]
+        spans.append((k, Q, (Q[:, 0] - a) / (b - a)))
+    fixed = {j: _curve_u(ys, zs[j], u) for j in range(len(xs)) if j not in idx}
+
+    def curves(v):
+        c = dict(fixed)
+        for m, i in enumerate(idx):
+            c[i] = _curve_u(ys, v[m * n:(m + 1) * n], u)
+        return c
+
+    def res(v):
+        c = curves(v)
+        r = []
+        for k, Q, w in spans:
+            (yi, zi), (yj, zj) = c[k], c[k + 1]
+            for (_, y, zq), a in zip(Q, w):
+                r.append(np.interp(y, (1 - a) * yi + a * yj, (1 - a) * zi + a * zj) - zq)
+        return np.array(r)
+    v0 = np.concatenate([np.asarray(zs[i], float) for i in idx])
+    sol = least_squares(res, v0, xtol=1e-10, ftol=1e-10)
+    out = [list(z) for z in zs]
+    for m, i in enumerate(idx):
+        out[i] = [float(z) for z in sol.x[m * n:(m + 1) * n]]
+    return out, float(np.abs(res(sol.x)).max())
+
+
 def _fit_section(Y, Z, y0, y1, n):
     """Heights of the spline through n evenly spaced points from y0 to y1 that passes nearest the points (Y, Z);
     returns (zs, max error)."""
@@ -128,20 +181,26 @@ def detect(mesh, tol, log=print):
             S = P[np.abs(P[:, 0] - x) < 1e-6 * size]
             top = S[S[:, 2] > (lo[2] + FLAT * size if kind == "anchored" else mid)]
             bot = S[S[:, 2] < mid] if kind == "centred" else None
-            if len(top) < 3 or (bot is not None and len(bot) < 3):
+            if len(top) < 2 or (bot is not None and len(bot) < 2):
                 break
             pts.append((top, bot))
         if len(pts) != len(xs):
             continue
         # one number of spline points for all sections (the generator spaces them alike): the smallest that fits
+        # a section curve with no more than 4 vertices (the STL drew a nearly straight curve as a few segments)
+        # does not fix its spline: it is left out of the choice of n and refitted from the surface on its spans
+        sparse = [len(t) <= 2 or (b is not None and len(b) <= 2) for t, b in pts]
+        if all(sparse):
+            continue
         best = None
         for n in range(3, MAX_POINTS + 1):
             secs, worst = [], 0.0
-            for x, (top, bot) in zip(xs, pts):
+            for x, (top, bot), sp in zip(xs, pts, sparse):
                 zt, et = _fit_section(top[:, 1], top[:, 2], lo[1], hi[1], n)
                 zb, eb = _fit_section(bot[:, 1], bot[:, 2], lo[1], hi[1], n) if bot is not None else \
                     (np.full(n, lo[2]), 0.0)
-                worst = max(worst, et, eb)
+                if not sp:
+                    worst = max(worst, et, eb)
                 secs.append(dict(x=float(x), top=[float(z) for z in zt], bot=[float(z) for z in zb]))
             if best is None or worst < best[1]:
                 best = (secs, worst)
@@ -150,6 +209,27 @@ def detect(mesh, tol, log=print):
         secs, worst = best
         if worst > tol:
             continue
+        n = len(secs[0]["top"])                     # fewer vertices than spline points: not fixed by them
+        sp_top = [len(t) < n for t, b in pts]
+        sp_bot = [b is not None and len(b) < n for t, b in pts]
+        if any(sp_top) or any(sp_bot):
+            sx = [s_["x"] for s_ in secs]
+            nz = mesh.face_normals @ R[2]
+            hi_, lo_ = np.zeros(len(V), bool), np.zeros(len(V), bool)
+            hi_[mesh.faces[nz > 0.1].ravel()] = True
+            lo_[mesh.faces[nz < -0.1].ravel()] = True
+            for key, flags, sel in (("top", sp_top, hi_ & ~lo_), ("bot", sp_bot, lo_ & ~hi_)):
+                idx = np.flatnonzero(flags)
+                if not len(idx):
+                    continue
+                zs, e = _refit_from_spans(sx, [s_[key] for s_ in secs], idx, P[sel], lo[1], hi[1])
+                for i in idx:
+                    secs[i][key] = zs[i]
+                log(f"  height field: section(s) {', '.join(map(str, idx))} ({key}) refitted from their spans: "
+                    f"max error {e:.4f} mm")
+                worst = max(worst, e)
+            if worst > tol:
+                continue
         holes = _holes(mesh, R, lo, hi, size, tol)
         log(f"  height field: {kind}, {len(secs)} sections along {'xyz'[int(np.argmax(np.abs(R[0])))]}, "
             f"{len(secs[0]['top'])} spline points each, {len(holes)} hole(s); sections fit to "
