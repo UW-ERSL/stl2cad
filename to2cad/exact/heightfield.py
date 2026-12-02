@@ -26,10 +26,9 @@ def _spline(P):
 
 
 def _curve(ys, zs, n=1500):
-    """(y, z) samples of the spline through (ys, zs) (in the plane x = 0)."""
-    e = _spline([(0.0, y, z) for y, z in zip(ys, zs)])
-    Q = np.array([e.positionAt(t).toTuple() for t in np.linspace(0, 1, n)])
-    return Q[:, 1], Q[:, 2]
+    """(y, z) samples of the spline through (ys, zs) (in the plane x = 0), evenly spaced in its parameter (in
+    length, positionAt took 5 minutes of a part's fits)."""
+    return _curve_u(ys, zs, np.linspace(0, 1, n))
 
 
 def _curve_u(ys, zs, u):
