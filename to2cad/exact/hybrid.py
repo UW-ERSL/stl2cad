@@ -233,8 +233,14 @@ def split(mesh, opts, log=print):
         b, kb, pb = _piece(mesh, back, n, d, opts, log)
         if b is None:
             continue
-        shape = b.fuse(a).clean()
-        if not shape.isValid() or len(shape.Solids()) != 1:
+        shape = None
+        for x, y in ((b, a), (a, b)):              # OCC can drop a piece in one order (hybrid_031's script)
+            f = x.fuse(y).clean()
+            if f.isValid() and len(f.Solids()) == 1 and \
+                    f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
+                shape = f
+                break
+        if shape is None:
             continue
         vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
         if vol_err > 0.01:
@@ -294,6 +300,19 @@ def _rods_on_base(mesh, opts, log=print):
         for k, key in ((0, "p0"), (1, "p1")):
             if not np.allclose(sg[key], x["ends"][k]):    # it goes to a node
                 continue
+            e = np.asarray(x["ends"][k], float)
+            joined = False                                 # it meets other rods: at a node, or inside another rod
+            for j, y in enumerate(rods):
+                if j == i:
+                    continue
+                if min(np.linalg.norm(e - np.asarray(z)) for z in y["ends"]) < R.NODE_GAP * x["r"]:
+                    joined = True
+                tt = (e - y["q"]) @ y["u"]
+                if y["t0"] - y["r"] < tt < y["t1"] + y["r"] and \
+                        np.linalg.norm(e - y["q"] - tt * y["u"]) < y["r"] + x["r"]:
+                    joined = True
+            if joined:
+                continue
             # the end disc shows: faces normal to the rod at its end
             tt = x["t0"] if k == 0 else x["t1"]
             fc = np.asarray(mesh.triangles_center) - x["q"]
@@ -306,6 +325,9 @@ def _rods_on_base(mesh, opts, log=print):
                 log("  hybrid: a rod end neither shows nor lies inside the base")
                 return None
             sg[key] = p
+    # rods fused one at a time: the one-shot fuzzy fuse of a truss whose diagonals end inside the chord (their
+    # end discs' rims on its surface) kept 71 mm^3 of overlap (hybrid_072)
+    model["sequential"] = True
     frame = struts.build(model)
     shape = base.fuse(frame).clean()
     if not shape.isValid() or len(shape.Solids()) != 1:
@@ -392,10 +414,20 @@ def piece(src):
     raise KeyError("the piece's script defines no part (names: " + ", ".join(sorted(k for k in ns if not k.startswith("_")))[:300] + ")")
 
 
+def fuse(a, b):
+    """a and b fused; in the other order if OCC drops a piece (the union is at least the larger piece plus most
+    of the smaller: they overlap in a thin layer only)."""
+    for x, y in ((a, b), (b, a)):
+        f = x.fuse(y).clean()
+        if f.isValid() and len(f.Solids()) == 1 and \
+                f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
+            return f
+    return a.fuse(b).clean()
+
+
 part = piece(PIECES[0])
 for src in PIECES[1:]:
-    part = part.fuse(piece(src))
-part = part.clean()
+    part = fuse(part, piece(src))
 
 if __name__ == "__main__":
     cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else "part.step")
