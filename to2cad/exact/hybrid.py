@@ -10,75 +10,143 @@ detectors build alone (a plate: gen_random.g_hybrid, plate and rods to a node).
 3. A rod end that does not reach a node: if its end disc shows (faces normal to the rod at its end), the end stays
    where it is; else the rod enters the base and is extended into it until its end disc lies inside the base.
 4. The base, the rods and the spheres are fused; the result is checked by the pipeline as any other.
+
+Without rods, a body stacked on a base (a plate with an ellipsoidal shell dome on it): the part is cut by the
+plane of a large flat face into the piece on its side and the piece behind it; each is rebuilt alone (the
+ellipsoid detector, else exact.reconstruct) and the two are fused.
 """
 import time
 
 import numpy as np
 
 
-def _base_faces(mesh, rods, spheres, tol):
-    """Faces of the base: not on a rod's cylinder (within its extent) or end disc, nor on a node sphere."""
+def _base_faces(mesh, rods, segs, spheres, tol):
+    """Faces of the base: not on the rods and node spheres. A face is on them if each of its vertices lies on a
+    rod's cylinder (within its extent), a rod's end disc or a node sphere, and the face itself runs along one of
+    the rods it touches (normal across the axis), lies in an end disc (normal along the axis) or on a sphere.
+    Faces where two rods meet have vertices on both cylinders."""
     from to2cad.exact.rods import ON_SURFACE
     V, F = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
     N = np.asarray(mesh.face_normals)
-    on_any = np.zeros(len(F), bool)
-    for x in rods:
+    on_v = np.zeros(len(V), bool)
+    face_ok = np.zeros(len(F), bool)
+    for x, sg in zip(rods, segs):
         q, u, r = x["q"], x["u"], x["r"]
         D = V - q
         t = D @ u
         d = np.linalg.norm(D - np.outer(t, u), axis=1)
-        cyl = (np.abs(d - r) < ON_SURFACE * tol) & (t > x["t0"] - tol) & (t < x["t1"] + tol)
+        # the rod's extent: its vertices', and to its model ends (a node's centre, where rods meeting without a
+        # sphere end in discs through it)
+        ends = [float((np.asarray(sg[k], float) - q) @ u) for k in ("p0", "p1")]
+        lo, hi = min([x["t0"]] + ends), max([x["t1"]] + ends)
+        cyl = (np.abs(d - r) < ON_SURFACE * tol) & (t > lo - tol) & (t < hi + tol)
         disc = np.zeros(len(V), bool)
-        for tt in (x["t0"], x["t1"]):
+        for tt in set([x["t0"], x["t1"]] + ends):
             disc |= (np.abs(t - tt) < ON_SURFACE * tol) & (d < r + ON_SURFACE * tol)
-        f_cyl = cyl[F].all(1) & (np.abs(N @ u) < 0.2)
-        f_disc = disc[F].all(1) & (np.abs(N @ u) > 1 - 1e-6)
-        on_any |= f_cyl | f_disc
-    for s in spheres:
-        on_s = np.abs(np.linalg.norm(V - s["c"], axis=1) - s["r"]) < ON_SURFACE * tol
-        on_any |= on_s[F].all(1)
-    return ~on_any
+        on_v |= cyl | disc
+        face_ok |= (cyl[F].any(1) & (np.abs(N @ u) < 0.2)) | (disc[F].all(1) & (np.abs(N @ u) > 1 - 1e-3))
+    for sp in spheres:
+        on_s = np.abs(np.linalg.norm(V - sp["c"], axis=1) - sp["r"]) < ON_SURFACE * tol
+        on_v |= on_s
+        C = np.asarray(mesh.triangles_center) - sp["c"]
+        face_ok |= on_s[F].any(1) & (np.abs(np.einsum("ij,ij->i", C, N)) > 0.5 * np.linalg.norm(C, axis=1))
+    face_ok |= np.asarray(mesh.area_faces) < 1e-12 * mesh.area   # degenerate (a sphere's pole): no normal
+    return ~(on_v[F].all(1) & face_ok)
+
+
+def _ear_clip(P2):
+    """Triangles (index triples) of the simple polygon P2 (2D, counterclockwise), by ear clipping."""
+    idx = list(range(len(P2)))
+    tris = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    guard = 0
+    while len(idx) > 3 and guard < 10 * len(P2) ** 2:
+        guard += 1
+        n = len(idx)
+        for k in range(n):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % n]
+            a, b, c = P2[i0], P2[i1], P2[i2]
+            if cross(a, b, c) <= 1e-12:
+                continue
+            ok = True
+            for j in idx:
+                if j in (i0, i1, i2):
+                    continue
+                p = P2[j]
+                if cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0:
+                    ok = False
+                    break
+            if ok:
+                tris.append((i0, i1, i2))
+                idx.pop(k)
+                break
+        else:
+            return None
+    if len(idx) == 3:
+        tris.append(tuple(idx))
+    return tris
 
 
 def _close(mesh, keep, log):
-    """The sub-mesh of the faces keep with each boundary loop closed by a fan from its centroid (the openings
-    where rods enter the base are planar loops), or None if a loop is not planar."""
+    """The sub-mesh of the faces keep with each boundary loop closed (the openings where rods enter the base are
+    planar loops, triangulated by ear clipping), or None if a loop is not planar or not simple."""
     import trimesh
     sub = trimesh.Trimesh(mesh.vertices, mesh.faces[keep], process=False)
     sub.remove_unreferenced_vertices()
     V = np.asarray(sub.vertices, float)
     F = [np.asarray(sub.faces)]
-    edges = sub.edges_sorted
-    uniq, count = np.unique(edges, axis=0, return_counts=True)
+    uniq, count = np.unique(sub.edges_sorted, axis=0, return_counts=True)
     if not (count == 1).any():
         return sub
-    # boundary edges with the orientation of their face, chained into loops
-    E = sub.edges[np.isin(sub.edges_sorted.view([("a", int), ("b", int)]).ravel(),
-                          uniq[count == 1].view([("a", int), ("b", int)]).ravel())]
-    nxt = {a: b for a, b in E}
+    single = uniq[count == 1]
+    # loops: walk the boundary graph (every boundary vertex has two boundary edges), then orient each loop as
+    # the edges of its faces run
+    adj = {}
+    for a, b in single:
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    if any(len(v) != 2 for v in adj.values()):
+        log("  hybrid: the base's boundary touches itself")
+        return None
+    directed = set(map(tuple, sub.edges))
     seen, loops = set(), []
-    for a in nxt:
+    for a in adj:
         if a in seen:
             continue
-        loop, v = [], a
-        while v not in seen:
-            seen.add(v)
-            loop.append(v)
-            v = nxt.get(v)
-            if v is None:
-                return None
+        loop, prev, v = [a], None, a
+        seen.add(a)
+        while True:
+            w = adj[v][0] if adj[v][0] != prev else adj[v][1]
+            if w == a:
+                break
+            loop.append(w)
+            seen.add(w)
+            prev, v = v, w
+        if (loop[0], loop[1]) not in directed:
+            loop = loop[::-1]
         loops.append(loop)
+    size = float(np.linalg.norm(mesh.extents))
     for loop in loops:
         P = V[loop]
         c = P.mean(0)
         n = np.linalg.svd(P - c)[2][2]
-        if np.abs((P - c) @ n).max() > 1e-6 * float(np.linalg.norm(mesh.extents)) * 10:
+        if np.abs((P - c) @ n).max() > 1e-5 * size:
             log(f"  hybrid: an opening of {len(loop)} vertices is not planar")
             return None
-        k = len(V)
-        V = np.vstack([V, c])
-        # the loop runs along its faces' edges, so the fan runs the other way round
-        F.append(np.array([[loop[(i + 1) % len(loop)], loop[i], k] for i in range(len(loop))]))
+        a = np.linalg.svd(P - c)[2][0]
+        b = np.cross(n, a)
+        P2 = np.c_[(P - c) @ a, (P - c) @ b]
+        area = 0.5 * np.sum(P2[:, 0] * np.roll(P2[:, 1], -1) - np.roll(P2[:, 0], -1) * P2[:, 1])
+        order = list(range(len(loop))) if area > 0 else list(range(len(loop)))[::-1]
+        tris = _ear_clip(P2[order]) if len(loop) >= 3 else None
+        if not tris:
+            log(f"  hybrid: an opening of {len(loop)} vertices could not be closed")
+            return None
+        L = np.asarray(loop)[order]
+        T = np.array([[L[i], L[j], L[k]] for i, j, k in tris])
+        F.append(T[:, ::-1] if area > 0 else T)       # the loop runs along its faces' edges: the cap the other way
     out = trimesh.Trimesh(V, np.vstack(F), process=True)
     trimesh.repair.fix_normals(out)
     return out
@@ -108,7 +176,85 @@ def _extend_into(base, x, k, log):
     return None
 
 
+def _piece(mesh, piece, n, d, opts, log):
+    """A solid for one piece of a split (the side of the plane n.x = d that n points to when on_front), or None:
+    the ellipsoid detector (its ellipsoids refitted to the whole mesh's vertices, its cap on the cut snapped to
+    the plane), else the exact detectors on the piece if it is closed."""
+    from to2cad.exact import quadshell
+    tol = opts["tol"]
+    md = quadshell.detect(piece, tol, log=lambda *a: None)
+    if md is not None:
+        quadshell.refit(md, mesh.vertices)
+        for p in md["planes"]:                   # the cut: exactly the face's plane
+            pn = np.asarray(p["n"], float)
+            if abs(abs(pn @ n) - 1) < 1e-6 and abs(abs(p["d"]) - abs(d)) < tol:
+                p["n"] = list(np.sign(pn @ n) * n)
+                p["d"] = float(np.sign(pn @ n) * d)
+        return quadshell.build(md), "ellipsoids", md
+    if not piece.is_watertight:
+        return None, None, None
+    from to2cad.exact import exact
+    try:
+        r = exact.reconstruct(piece, dict(opts, symmetry_hint=None), spec=None, log=lambda *a: None)
+    except Exception:
+        return None, None, None
+    if r is None or r.shape is None or not r.shape.isValid() or not r.extras.get("passed", False):
+        return None, None, None
+    return r.shape, "exact", r
+
+
+def split(mesh, opts, log=print):
+    """Result of a part cut by the plane of a large flat face into two pieces, each rebuilt alone, or None."""
+    import trimesh
+    from to2cad.core import Result
+    from to2cad.exact.quadshell import _flat_groups
+    t0 = time.time()
+    tol = opts["tol"]
+    size = float(np.linalg.norm(mesh.extents))
+    groups = sorted(((float(mesh.area_faces[g].sum()), n, d) for n, d, g in _flat_groups(mesh, size)
+                     if mesh.area_faces[g].sum() > 0.02 * mesh.area), key=lambda x: -x[0])
+    V = np.asarray(mesh.vertices, float)
+    for _, n, d in groups:
+        h = V @ n - d
+        if h.max() < 0.05 * size or h.min() > -1e-6 * size:     # nothing in front, or the face is not inside
+            continue
+        try:
+            front = trimesh.intersections.slice_mesh_plane(mesh, n, n * d, cap=True)
+            back = trimesh.intersections.slice_mesh_plane(mesh, -n, n * d, cap=True)
+        except Exception:
+            continue
+        if front is None or back is None or len(front.faces) == 0 or len(back.faces) == 0:
+            continue
+        if abs(front.volume + back.volume - mesh.volume) > 1e-6 * mesh.volume:
+            continue
+        a, ka, pa = _piece(mesh, front, n, d, opts, log)
+        if a is None:
+            continue
+        b, kb, pb = _piece(mesh, back, n, d, opts, log)
+        if b is None:
+            continue
+        shape = b.fuse(a).clean()
+        if not shape.isValid() or len(shape.Solids()) != 1:
+            continue
+        vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
+        if vol_err > 0.01:
+            continue
+        log(f"  hybrid: cut at the plane {np.round(n, 4).tolist()} . x = {d:.4f} into two pieces ({kb} behind, "
+            f"{ka} in front), fused; volume error {100 * vol_err:.3f} % ({time.time() - t0:.1f}s)")
+        res = Result(shape=shape, mode="exact")
+        res.extras = dict(split=dict(n=n.tolist(), d=float(d), pieces=[(kb, pb), (ka, pa)]), tolerance=tol,
+                          volume_error=vol_err,
+                          valid=True, passed=True)
+        return res
+    return None
+
+
 def reconstruct(mesh, opts, log=print):
+    res = _rods_on_base(mesh, opts, log)
+    return res if res is not None else split(mesh, opts, log)
+
+
+def _rods_on_base(mesh, opts, log=print):
     tol = opts["tol"]
     from to2cad.core import Result
     from to2cad.exact import rods as R, struts
@@ -122,7 +268,7 @@ def reconstruct(mesh, opts, log=print):
     if model is None:
         return None
     spheres = [dict(c=np.asarray(s["c"], float), r=s["r"]) for s in model["spheres"]]
-    keep = _base_faces(mesh, rods, spheres, tol)
+    keep = _base_faces(mesh, rods, model["segs"], spheres, tol)
     if mesh.area_faces[keep].sum() < 0.05 * mesh.area:     # a rod frame alone: the rod detector's
         return None
     sub = _close(mesh, keep, log)
@@ -192,10 +338,64 @@ def cadquery_code(hy, name, tol, log=print):
             '''def piece(src):
     ns = {"__name__": "piece"}
     exec(src, ns)
-    return ns["part"] if "part" in ns else ns["result"]
+    for k in ("part", "result"):
+        if k in ns:
+            return ns[k]
+    if callable(ns.get("build")):          # a construction script: build() makes the part
+        return ns["build"]()
+    raise KeyError("the piece's script defines no part (names: " + ", ".join(sorted(k for k in ns if not k.startswith("_")))[:300] + ")")
 
 
 part = piece(BASE).fuse(piece(RODS)).clean()
+
+if __name__ == "__main__":
+    cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else "part.step")
+'''), "ok"
+
+
+def split_code(sp, name, tol, log=print):
+    """CadQuery script of a split: each piece's own script, run and fused. None if a piece has none."""
+    from to2cad.codegen.exact import generate
+    from to2cad.exact import quadshell
+    srcs = []
+    for k, (kind, payload) in enumerate(sp["pieces"]):
+        if kind == "ellipsoids":
+            # its face on the cut reaches 1e-3 mm into the other piece: the other piece's script rounds its
+            # levels (to 1e-4 mm), and a gap between the two would leave both faces in the fused solid
+            import copy
+            md = copy.deepcopy(payload)
+            n = np.asarray(sp["n"], float)
+            for p in md["planes"]:
+                if abs(abs(np.asarray(p["n"]) @ n) - 1) < 1e-6 and abs(abs(p["d"]) - abs(sp["d"])) < 1e-6:
+                    p["d"] = float(p["d"]) + 1e-3
+            code = quadshell.cadquery_code(md, f"{name}_piece{k + 1}")
+        else:
+            code, _, msg = generate(payload, f"{name}_piece{k + 1}", tol, log=log)
+            if code is None:
+                return None, f"piece {k + 1}: {msg}"
+        srcs.append(code.replace("'''", '"""'))
+    head = (f'"""{name}: two pieces on either side of the plane {np.round(sp["n"], 6).tolist()} . x = '
+            f'{sp["d"]:.6f}, fused.\nGenerated by to2cad (hybrid). PIECES holds each piece\'s own script; each is '
+            'run and its part taken."""\nimport sys\n\nimport cadquery as cq\n\nPIECES = [\n')
+    body = "".join("r'''" + c + "''',\n" for c in srcs)
+    return (head + body + ''']
+
+
+def piece(src):
+    ns = {"__name__": "piece"}
+    exec(src, ns)
+    for k in ("part", "result"):
+        if k in ns:
+            return ns[k]
+    if callable(ns.get("build")):          # a construction script: build() makes the part
+        return ns["build"]()
+    raise KeyError("the piece's script defines no part (names: " + ", ".join(sorted(k for k in ns if not k.startswith("_")))[:300] + ")")
+
+
+part = piece(PIECES[0])
+for src in PIECES[1:]:
+    part = part.fuse(piece(src))
+part = part.clean()
 
 if __name__ == "__main__":
     cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else "part.step")

@@ -50,10 +50,22 @@ def _flat_groups(mesh, size):
             continue
         n = n / np.linalg.norm(n)
         P = V[np.unique(F[g])]
+        if len(P) >= 3:                       # the plane through the vertices (an averaged facet normal is off
+            w = np.linalg.svd(P - P.mean(0))[2][2]     # by single precision: 8e-5 mm of offset across 140 mm)
+            n = w if w @ n > 0 else -w
         d = float(np.mean(P @ n))
         if np.abs(P @ n - d).max() <= FLAT * size:
             out.append((n, d, g))
     return out
+
+
+def _plane(P, n0):
+    """dict(n, d): the plane through the points P (least squares), its normal on the side of n0."""
+    n = np.asarray(n0, float)
+    if len(P) >= 3:
+        w = np.linalg.svd(P - P.mean(0))[2][2]
+        n = w if w @ n > 0 else -w
+    return dict(n=n.tolist(), d=float(np.mean(P @ n)))
 
 
 def _fit_quadric(P):
@@ -108,6 +120,30 @@ def _canonical(e):
     if np.linalg.det(U) < 0:
         U[2] = -U[2]
     return m, U, r
+
+
+def refit(model, V):
+    """Each ellipsoid of the model refitted to the vertices V near it, then on it (V: the original mesh's, when the
+    model was detected on a piece cut from it, whose new vertices at the cut lie on chords). Spheres stay
+    spheres."""
+    V = np.asarray(V, float)
+    size = model["size"]
+    for e in model["ellipsoids"]:
+        f = (np.asarray(e["c"]), np.asarray(e["axes"]), np.asarray(e["r"]))
+        for k in (1e-4, 1e-5):
+            near = V[_distance(V, f) < k * size]
+            if len(near) < 20:
+                return model
+            g = _ellipsoid(*_fit_quadric(near))
+            if g is None:
+                return model
+            f = _canonical(g)
+        m, U, r = f
+        if e.get("sphere"):
+            r = np.full(3, float(np.mean(r)))
+            U = np.eye(3)
+        e["c"], e["axes"], e["r"] = m.tolist(), U.tolist(), r.tolist()
+    return model
 
 
 def _distance(P, e):
@@ -212,7 +248,7 @@ def detect(mesh, tol, log=print):
     model = dict(ellipsoids=[dict(c=e["c"].tolist(), axes=e["axes"].tolist(), r=e["r"].tolist(), op=e["op"],
                                   sphere=bool(e.get("sphere")))
                              for e in E],
-                 planes=[dict(n=n.tolist(), d=float(d)) for n, d, _ in planes], size=size)
+                 planes=[_plane(V[np.unique(FF[np.asarray(fs)])], n) for n, d, fs in planes], size=size)
     ns = sum(bool(e.get("sphere")) for e in E)
     log(f"  ellipsoids: {len(adds)} of material, {len(E) - len(adds)} cavity ({ns} sphere(s)), {len(planes)} plane(s); "
         f"surfaces fit to {max(e['fit'] for e in E):.2e} mm ({time.time() - t0:.1f}s)")
@@ -296,8 +332,11 @@ def reconstruct(mesh, tol, log=print):
     if model is None:
         return None
     shape = build(model)
-    res = Result(shape=shape, mode="exact")
     vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
+    if vol_err > 0.01:                            # not this kind of part (a dome on a plate): the next detectors'
+        log(f"  ellipsoids: the model's volume is {100 * vol_err:.1f} % off; not used")
+        return None
+    res = Result(shape=shape, mode="exact")
     res.extras = dict(quadshell=model, tolerance=tol, volume_error=vol_err, valid=shape.isValid(),
                       passed=bool(shape.isValid() and vol_err < 0.05))
     return res

@@ -1002,6 +1002,17 @@ def generate(res, name, tol, log=print):
             return code, "feature", msg
         msgs.append("ellipsoid-shell script " + msg)
         code = None
+    sp = res.extras.get("split")
+    if sp is not None:                           # two pieces either side of a plane, fused
+        from to2cad.exact import hybrid
+        code, m = hybrid.split_code(sp, name, tol, log=log)
+        if code is not None:
+            ok, msg = verify(code, res.shape, tol)
+            if ok:
+                return code, "feature", msg
+            m = msg
+        msgs.append("split script " + m)
+        code = None
     hy = res.extras.get("hybrid")
     if hy is not None:                           # a base body and a rod frame, fused
         from to2cad.exact import hybrid
