@@ -3,7 +3,7 @@
 Usage (from the repository root):
     python -m to2cad.testbed.real_parts [OUTDIR] [--jobs N] [--compare OLDDIR] [--report] [--only PART ...]
 
-OUTDIR defaults to out/exact-real. Each part's files and its log (<part>_to2cad.log) go to OUTDIR/<part>/. The summary lists each part's
+OUTDIR defaults to out/exact-real. Each part's files and its log (<part>.log) go to OUTDIR/<part>/. The summary lists each part's
 script kind, SolidWorks script, rejection and deviations; with --compare, only the parts whose result
 differs from the run in OLDDIR.
 """
@@ -39,7 +39,7 @@ def run_one(stem, units, out, timeout=900):
 
 
 def log_path(d, stem):
-    return os.path.join(d, stem, stem + '_to2cad.log')
+    return os.path.join(d, stem, stem + '.log')
 
 
 def info(d, stem):

@@ -48,7 +48,7 @@ then built as a 3D frame:
 Usage, from this folder (the original's exact model first, once):
 
     python -m to2cad.cli models/to/Knuckle.STL --units m --no-solidworks -o out_Knuckle
-    python swframe.py out_Knuckle/Knuckle_exact.py models/to/Knuckle_TO_1.stl knuckle_frame_d3 --units m --detail 3 --plot
+    python swframe.py out_Knuckle/Knuckle_cadquery.py models/to/Knuckle_TO_1.stl knuckle_frame_d3 --units m --detail 3 --plot
 
 Outputs: NAME_solidworks.py, NAME.step and NAME.stl (CadQuery model), NAME_standin.log, NAME_frame.png.
 `--detail 1-5` sets the Douglas-Peucker tolerance of the members, the spur length pruned, and the number of

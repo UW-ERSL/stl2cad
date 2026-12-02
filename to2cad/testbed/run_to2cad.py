@@ -5,8 +5,8 @@ For each case folder below DIR (a truth.json with a step file), in its own proce
 
   1. to2cad (exact mode, units mm) reads <id>_design.stl and writes into OUT/<case>/ (OUT: the mirror of DIR under
      out/, or --out):
-     <id>_exact.step, <id>_exact.py (CadQuery script, verified by to2cad), <id>_solidworks.py (SolidWorks
-     feature tree, checked on the CadQuery stand-in of the SolidWorks API) and <id>_exact_report.txt;
+     <id>.step, <id>.stl, <id>_cadquery.py (CadQuery script, verified by to2cad), <id>_solidworks.py (SolidWorks
+     feature tree, checked on the CadQuery stand-in of the SolidWorks API), <id>_report.txt and <id>.log;
   2. the rebuilt STEP is compared with the case's STEP (the generator's CAD): volume and area, integrated to
      1e-9, bounding box and centre of mass, relative to the bounding-box diagonal.
 
@@ -96,16 +96,16 @@ def one(job):
         os.makedirs(res, exist_ok=True)
         for g in glob.glob(os.path.join(res, base + '_*')):   # files of an earlier run would be read as this one's
             os.remove(g)
-        with open(os.path.join(res, base + '_to2cad.log'), 'w') as f:
+        with open(os.path.join(res, base + '.log'), 'w') as f:
             rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=REPO).returncode
         out['rc'] = rc
     except subprocess.TimeoutExpired:
         out['rc'] = 'timeout'
     out['seconds'] = round(time.time() - t0, 1)
-    rep = os.path.join(res, base + '_exact_report.txt')
+    rep = os.path.join(res, base + '_report.txt')
     if os.path.exists(rep):
         out.update(parse_report(open(rep).read()))
-    step = os.path.join(res, base + '_exact.step')
+    step = os.path.join(res, base + '.step')
     if os.path.exists(step):
         # in its own process with a time limit: a comparison that hung (or a worker that died) stopped the run
         try:

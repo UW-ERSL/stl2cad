@@ -1,10 +1,10 @@
-"""Route of each to2cad out/exact-real/<name>/<name>_exact.py: revolve, 2.5D (extrude when every operation spans the full
+"""Route of each to2cad out/exact-real/<name>/<name>_cadquery.py: revolve, 2.5D (extrude when every operation spans the full
 height, else stepped; revolved or off-axis material marked "+ bosses"), a surface arrangement, or a special builder.
-Usage: python -m to2cad.testbed.exact_routes out/exact-real > routes.json   (every out/exact-real/<name>/<name>_exact.py;
+Usage: python -m to2cad.testbed.exact_routes out/exact-real > routes.json   (every out/exact-real/<name>/<name>_cadquery.py;
        JSON {name: [route, detail]})"""
 import ast, glob, json, os, re, sys
 out = {}
-for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', '*_exact.py'), recursive=True)):
+for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', '*_cadquery.py'), recursive=True)):
     n = os.path.basename(f)[:-9]
     s = open(f).read()
     d = ' '.join((ast.get_docstring(ast.parse(s)) or '').split())

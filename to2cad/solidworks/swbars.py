@@ -242,7 +242,7 @@ def write(path, name, M, r_fillet=1.0, nd=6, digits=3, detail=None):
 if __name__ == '__main__':
     import time
     ap = argparse.ArgumentParser()
-    ap.add_argument('base', help="to2cad's exact script of the original (out_NAME/NAME_exact.py)")
+    ap.add_argument('base', help="to2cad's exact script of the original (out_NAME/NAME_cadquery.py)")
     ap.add_argument('to'); ap.add_argument('name')
     ap.add_argument('--units', default='in'); ap.add_argument('--detail', type=int, default=3, choices=range(1, 6))
     ap.add_argument('--fillet', type=float, default=1.0)

@@ -301,13 +301,13 @@ def save(res, path, o, log=print, out_dir=None):
     out_dir = out_dir or o.out_dir
     os.makedirs(out_dir, exist_ok=True)
     base = o.name or os.path.splitext(os.path.basename(path))[0]
-    stem = base + f"_{res.mode}"
+    # exact: NAME.step, NAME.stl, NAME_cadquery.py, NAME_solidworks.py, NAME_report.txt; smooth: NAME_smooth.*
+    stem = base if res.mode == "exact" else base + f"_{res.mode}"
     files = []
     if res.extras.get("rejected") and not o.keep_rejected:
-        for ext in (".step", ".stl", ".py"):     # a model written by an earlier run would read as this one's
-            for g in (stem + ext, base + "_solidworks" + ext):
-                if os.path.exists(os.path.join(out_dir, g)):
-                    os.remove(os.path.join(out_dir, g))
+        for g in (stem + ".step", stem + ".stl", stem + "_cadquery.py", base + "_solidworks.py"):
+            if os.path.exists(os.path.join(out_dir, g)):   # a model written by an earlier run would read as this one's
+                os.remove(os.path.join(out_dir, g))
         f = os.path.join(out_dir, stem + "_report.txt")
         with open(f, "w") as fh:
             fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
@@ -319,11 +319,13 @@ def save(res, path, o, log=print, out_dir=None):
         files.append(f)
     if o.export_stl:
         f = os.path.join(out_dir, stem + ".stl")
+        if os.path.abspath(f) == os.path.abspath(path):  # not over the input STL
+            f = os.path.join(out_dir, stem + "_model.stl")
         res.mesh.export(f)
         files.append(f)
     if o.export_script and res.extras.get("wires") is not None:
         from to2cad.exact.wires import cadquery_code
-        f = os.path.join(out_dir, stem + ".py")
+        f = os.path.join(out_dir, stem + "_cadquery.py")
         with open(f, "w") as fh:
             fh.write(cadquery_code(res.extras["wires"], stem))
         files.append(f)
@@ -349,7 +351,7 @@ def save(res, path, o, log=print, out_dir=None):
         t0 = time.time()
         code, kind, msg = generate(res, stem, res.extras.get("tolerance", 0.1), log=log)
         if code is not None:
-            f = os.path.join(out_dir, stem + ".py")
+            f = os.path.join(out_dir, stem + "_cadquery.py")
             with open(f, "w") as fh:
                 fh.write(code)
             files.append(f)

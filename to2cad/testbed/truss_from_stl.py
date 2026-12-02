@@ -46,9 +46,9 @@ def main():
     if res is None:
         sys.exit("no truss of straight struts found")
     lap("recognition")
-    open(f"{name}_exact.py", "w").write(struts.cadquery_code(res, name))
+    open(f"{name}_cadquery.py", "w").write(struts.cadquery_code(res, name))
     shape = struts.build(res, log=lambda *a: None)
-    shape.exportStep(f"{name}_exact.step")
+    shape.exportStep(f"{name}.step")
     print(f"CadQuery model: valid {shape.isValid()}, volume {shape.Volume():.3f} mm^3 (mesh {mesh.volume:.3f})")
     lap("CadQuery script and STEP")
     open(f"{name}_solidworks.py", "w").write(struts.solidworks_code(res, name))

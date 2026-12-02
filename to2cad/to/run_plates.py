@@ -35,7 +35,7 @@ T = {}; t0 = time.time()
 
 # ---- 1. original part: exact features from to2cad (once per original) ----------
 stem = os.path.splitext(os.path.basename(a.original))[0]
-base = os.path.join('out_' + stem, stem + '_exact.py')
+base = os.path.join('out_' + stem, stem + '_cadquery.py')
 if not os.path.exists(base):
     subprocess.run([sys.executable, '-m', 'to2cad.cli', a.original, '--units', a.units, '--no-solidworks',
                     '-o', 'out_' + stem], check=True, stdout=subprocess.DEVNULL)

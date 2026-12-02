@@ -40,10 +40,12 @@ to2cad-cli bracket.stl --mode exact --mirror y --grid 0.5 -o out/
 ```
 
 `--name NAME` sets the output name (default: the STL file's stem).
-Each run writes `<name>_<mode>.step`, a tessellated `.stl` of the result, and
-`_report.txt` with the deviation statistics, the options used, and the
-symmetry analysis. In exact mode it also writes `<name>_exact.py`, a CadQuery
-script that rebuilds the solid (see below); `--no-script` turns this off.
+In exact mode each run writes `<name>.step`, a tessellated `<name>.stl` of the result, and
+`<name>_report.txt` with the deviation statistics, the options used, and the
+symmetry analysis; it also writes `<name>_cadquery.py`, a CadQuery script that rebuilds
+the solid (see below; `--no-script` turns this off), and `<name>_solidworks.py` where a
+SolidWorks feature tree is made. Smooth mode writes the same files with `_smooth` after
+the name.
 
 ## CadQuery script output (`codegen.py`)
 
@@ -72,7 +74,7 @@ surfaces, then measured with `BRepExtrema`). Two forms are tried in order:
    to 1e-6 mm changes the arrangement. Edit a radius or an offset and re-run;
    keep each edit small enough that the `INSIDE` points stay inside the part.
 
-Run any of them as `python <name>_exact.py [out.step]`.
+Run any of them as `python <name>_cadquery.py [out.step]`.
 
 ## SolidWorks feature tree (`swgen.py`, 2.5D results)
 
