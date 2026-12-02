@@ -298,6 +298,8 @@ def _free_height(a, b, feats, tol):
     that of the prism alone), at the middle of the longest free interval; None if none is free."""
     cuts = sorted((max(a, lo - tol), min(b, hi + tol)) for lo, hi in (f["ext"] for f in feats)
                   if hi + tol > a and lo - tol < b)
+    if not cuts:                                 # a thin slab (between tol and 2 tol) with no feature
+        return 0.5 * (a + b)
     best, cur = None, a
     for lo, hi in cuts + [(b, b)]:
         if lo - cur > 2 * tol and (best is None or lo - cur > best[1] - best[0]):
@@ -1306,9 +1308,12 @@ def absorb_chords(L, tol):
     return Loop(E, L.area)
 
 
-def consolidate(loops, tol):
+def consolidate(loops, tol, points=None):
     """One value per design dimension: circle and pattern centres within tol become one centre,
-    circle radii within tol one radius (a hole and a boss turned on one axis share it)."""
+    circle radii within tol one radius (a hole and a boss turned on one axis share it). With the
+    section points of each loop (points), a circle takes the common values only if its points lie
+    no farther from it than from its own fit, up to their precision (two radii 0.03 mm apart are
+    two radii)."""
     cs, rs = [], []
     for L in loops:
         if L.edges and L.edges[0][0] == "circle" and len(L.edges) == 1:
@@ -1337,11 +1342,17 @@ def consolidate(loops, tol):
                 return mean
         return v
     out = []
-    for L in loops:
+    from to2cad.mesh.snap2d import _dist_to_loop, precision
+    for m, L in enumerate(loops):
         if L.edges and L.edges[0][0] == "circle" and len(L.edges) == 1:
             c = snap(L.edges[0][1], cmap)
             r = float(snap(L.edges[0][2], rmap)[0])
-            out.append(Loop([("circle", c, r)], L.area))
+            new = Loop([("circle", c, r)], L.area)
+            if points is not None:
+                P = points[m]
+                if _dist_to_loop(P, new.edges) > _dist_to_loop(P, L.edges) + precision(P):
+                    new = L
+            out.append(new)
         elif L.pattern is not None:
             c0, N, one = L.pattern
             c = snap(c0, cmap)
@@ -1552,13 +1563,74 @@ def loop_tracks(slabs, secs, tol):
                 open_ = [t for t in open_ if t is not hit]
                 hit["z1"] = b
                 hit["order"] = max(hit["order"], depth[m])
+                hit["parts"].append((a, b, P, poly))
                 nxt.append(hit)
             else:
-                t = dict(z0=a, z1=b, P=P, poly=poly, op=op, order=depth[m])
+                t = dict(z0=a, z1=b, P=P, poly=poly, op=op, order=depth[m], parts=[(a, b, P, poly)])
                 tracks.append(t)
                 nxt.append(t)
         open_ = nxt
     return tracks
+
+
+def _refit_circle(L, t, mesh, k, tol):
+    """A circle loop refitted to the mesh vertices on its wall (within tol / 2 of it, between the
+    track's levels). The section points include plane crossings of tilted wall facets (a hole wall
+    whose top and bottom vertices are staggered), which lie on chords, up to 2e-3 mm inside a
+    10 mm hole; the vertices lie on the cylinder. Kept if the vertices fit the new circle to their
+    precision."""
+    if L.pattern is not None or len(L.edges) != 1 or L.edges[0][0] != "circle":
+        return L
+    from to2cad.mesh.snap2d import precision
+    i, j = [m for m in range(3) if m != k]
+    V = np.asarray(mesh.vertices, float)
+    c, r = np.asarray(L.edges[0][1], float), float(L.edges[0][2])
+    z = V[:, k]
+    Q = V[(z >= t["z0"] - 1e-6) & (z <= t["z1"] + 1e-6)][:, [i, j]]
+    Q = Q[np.abs(np.linalg.norm(Q - c, axis=1) - r) < 0.5 * tol]
+    if len(Q) < 6:
+        return L
+    A = np.c_[2 * Q, np.ones(len(Q))]
+    a, b, e = np.linalg.lstsq(A, (Q ** 2).sum(1), rcond=None)[0]
+    r2 = float(np.sqrt(e + a * a + b * b))
+    c2 = np.array([a, b])
+    res = np.abs(np.linalg.norm(Q - c2, axis=1) - r2).max()
+    if res > 10 * precision(Q) or res >= np.abs(np.linalg.norm(Q - c, axis=1) - r).max():
+        return L
+    return Loop([("circle", c2, r2)], L.area)
+
+
+def _split_circle_tracks(tracks, loops, tol, log=print):
+    """A circle track over several slabs whose section points in a later slab lie off the circle
+    fitted to the first (by more than the points' precision) is two circles: the slabs are one
+    track when their loops agree within 2 tol (_same_loop), which merges radii 0.05 mm apart. The
+    section points are mesh vertices, on the true surfaces, so a circle fitted to them is exact."""
+    from to2cad.mesh.snap2d import _dist_to_loop, precision
+    out_t, out_l = [], []
+    for t, L in zip(tracks, loops):
+        parts = t.get("parts", [])
+        if len(parts) < 2 or L.pattern is not None or len(L.edges) != 1 or L.edges[0][0] != "circle":
+            out_t.append(t)
+            out_l.append(L)
+            continue
+        groups = [[parts[0]]]
+        cur = L
+        for part in parts[1:]:
+            P = part[2]
+            d0 = _dist_to_loop(groups[-1][0][2], cur.edges)
+            if _dist_to_loop(P, cur.edges) > d0 + 10 * precision(P):
+                groups.append([part])
+                cur = build_loop(P, tol)
+            else:
+                groups[-1].append(part)
+        if len(groups) > 1:
+            log(f"  a circle track over {len(parts)} slabs is {len(groups)} circles (radii "
+                + ", ".join(f"{build_loop(g[0][2], tol).edges[0][2]:.4f}" for g in groups) + ")")
+        for g in groups:
+            nt = dict(t, z0=g[0][0], z1=g[-1][1], P=g[0][2], poly=g[0][3], parts=g)
+            out_t.append(nt)
+            out_l.append(L if len(groups) == 1 else build_loop(g[0][2], tol))
+    return out_t, out_l
 
 
 def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
@@ -1615,7 +1687,7 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
     skip = ([f for c in cyls for f in c["faces"]] + list(revfeat.cap_skip(mesh, k, tol, groups))
             + [f for p_ in planes for f in p_["faces"]] + [f for c in bl for f in c])
     lv = levels(mesh, k, tol, skip=skip)
-    slabs = [(a, b) for a, b in zip(lv[:-1], lv[1:]) if b - a > 2 * tol]
+    slabs = [(a, b) for a, b in zip(lv[:-1], lv[1:]) if b - a > tol]   # levels are tol apart: every slab
     if not slabs:
         return None
     revfeat.set_modes(groups, slabs, tol)
@@ -1674,6 +1746,8 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
     if not tracks or tracks[0]["op"] != "add":
         return None
     loops = [build_loop(t["P"], tol) for t in tracks]
+    tracks, loops = _split_circle_tracks(tracks, loops, tol, log)
+    loops = [_refit_circle(L, t, mesh, k, tol) for L, t in zip(loops, tracks)]
     # section points are exact mesh vertices: a fit that cuts corners by more than tol / 2 has
     # absorbed small fillets into lines; refit finer and keep that if it is close and not much
     # longer
@@ -1689,7 +1763,7 @@ def _reconstruct_body_(mesh, tol, log=print, snap=True, axis=None):
             log(f"  loop {m + 1}: refitted at tol/4 ({len(L.edges)} -> {len(Lf.edges)} edges)")
             loops[m] = Lf
     loops = [absorb_chords(L, tol) for L in loops]
-    loops = consolidate(loops, tol)
+    loops = consolidate(loops, tol, [t["P"] for t in tracks])
     if snap:
         from to2cad.mesh.snap2d import snap_loops
         loops = snap_loops(loops, [t["P"] for t in tracks], tol, log=log)

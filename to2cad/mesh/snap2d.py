@@ -10,7 +10,10 @@ lines. Snapping works on the geometry, not on vertices:
    grids); radii likewise;
 3. an arc tangent to an axis-parallel line is moved to be exactly tangent;
 4. corners are recomputed from the snapped geometry (intersections; tangent points);
-5. a loop is kept only if every original section point lies within tol of the snapped loop.
+5. a loop is kept only if every original section point lies within tol of the snapped loop, and
+   no farther from it than from the fitted loop, up to the precision of the points (precision()):
+   the section points are mesh vertices, which lie on the part's surfaces, so a part not drawn
+   to clean values (a generated part, 25.932 snapped to 1.02 in = 25.908) keeps its fitted values.
 Patterned loops (gear teeth) are left as fitted.
 """
 import os
@@ -23,6 +26,13 @@ MM_GRIDS = [10.0, 5.0, 2.5, 1.0, 0.5, 0.25, 0.1, 0.05, 0.01]
 IN_GRIDS = [25.4 * g for g in (1.0, 0.5, 0.25, 0.125, 0.1, 0.0625, 0.05, 0.03125, 0.025,
                                0.015625, 0.01, 0.005, 0.001)]
 GRIDS = MM_GRIDS
+
+
+def precision(P):
+    """How far a mesh vertex can be off its surface (mm): a few units in the last place of single
+    precision (STL) at the size of the coordinates."""
+    P = np.asarray(P, float)
+    return 4 * 2.0 ** -23 * float(np.abs(P).max()) + 1e-7 if len(P) else 1e-7
 
 
 def choose_grids(values, eps):
@@ -316,7 +326,7 @@ def snap_loops(loops, points, tol, log=print):
                 ang_s = ang
             new = Loop([("ellipse", np.array([_Pool.get(tx, c[0]), _Pool.get(ty, c[1])]),
                          _Pool.get(tr, a), _Pool.get(tr, b), float(ang_s % np.pi))], L.area)
-            if _dist_to_loop(P, new.edges) < tol:
+            if _dist_to_loop(P, new.edges) < min(tol, _dist_to_loop(P, L.edges) + precision(P)):
                 out.append(new)
                 n_snapped += 1
             else:
@@ -325,7 +335,7 @@ def snap_loops(loops, points, tol, log=print):
         if pr == "circle":
             c, r = L.edges[0][1], L.edges[0][2]
             new = Loop([("circle", np.array([_Pool.get(tx, c[0]), _Pool.get(ty, c[1])]), _Pool.get(tr, r))], L.area)
-            if _dist_to_loop(P, new.edges) < tol:
+            if _dist_to_loop(P, new.edges) < min(tol, _dist_to_loop(P, L.edges) + precision(P)):
                 out.append(new)
                 n_snapped += 1
             else:
@@ -385,7 +395,7 @@ def snap_loops(loops, points, tol, log=print):
             print(f"    snap: loop of {n} edges, max point distance {dd:.4f} (tol {tol:.4f})")
             for e in edges:
                 print("      ", e[0], [np.round(np.asarray(q, float), 4).tolist() for q in e[1:]])
-        if dd < tol:
+        if dd < min(tol, _dist_to_loop(P, L.edges) + precision(P)):
             out.append(Loop(edges, L.area))
             n_snapped += 1
         else:
