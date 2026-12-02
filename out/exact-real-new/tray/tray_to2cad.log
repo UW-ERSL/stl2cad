@@ -1,0 +1,23 @@
+loaded tray_design.stl: 4520 triangles, extents [355.6, 3.175, 355.6] mm, watertight=True
+only got 3355/4000 samples!
+symmetry (detected): detected: D4 about frame axis z + mirror z  (group order 16, max element error 0.0285 mm, threshold 1.0058)
+auto mode: coplanar-area fraction 1.00 -> exact
+exact mode: detected symmetry is reported, not imposed (choose 'Impose' to enforce it)
+exact mode: tolerance 0.2515 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  loop 1: refitted at tol/4 (15 -> 17 edges)
+  loop 5: refitted at tol/4 (9 -> 10 edges)
+  snapping: 23 of 24 loop(s) snapped to clean geometry
+  2.5D along y: 2 levels, 1 extrusion(s) and 23 cut(s), 0 revolved feature(s), 48 profile edges, volume error 0.008 %, max distance mesh->model 0.0812 mm, model->mesh 0.0878 mm, valid=True (3.1s)
+  2.5D: without snapping the mesh is within 0.0408 mm of the model, the model within 0.0381 mm of the mesh (snapped: 0.0812, 0.0878 mm); snapping skipped
+mode: exact
+tolerance: 0.2515 mm
+symmetry imposed: none (detected: D4 about frame axis z + mirror z)
+solid valid: True, faces: 50
+deviation:
+  ref_to_model  mean 0.0001  median 0.0000  p95 0.0000  max 0.0380 mm
+  model_to_ref  mean 0.0001  median 0.0000  p95 0.0000  max 0.0393 mm
+  volume ref 347865.90  model 347843.96 mm^3  (-0.01 %)
+time: 17.1 s
+script: feature script, verified: volume 0.0000 %, max distance 0.0001 mm (5.2s)
+SolidWorks script: checked on the CadQuery API stand-in (API stand-in: volume 0.0000 %, max distance 0.0000 mm, 97 dimension(s), 29 relation(s)) (12.7s)
+saved: out\exact-real-new\tray\tray_exact.step, out\exact-real-new\tray\tray_exact.stl, out\exact-real-new\tray\tray_exact.py, out\exact-real-new\tray\tray_solidworks.py, out\exact-real-new\tray\tray_exact_report.txt

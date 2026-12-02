@@ -1,0 +1,23 @@
+loaded snapring_design.stl: 1620 triangles, extents [52.997, 9.0, 52.955] mm, watertight=True
+symmetry (detected): detected: D2 about frame axis x  (group order 4, max element error 0.0011 mm, threshold 0.1509)
+auto mode: coplanar-area fraction 0.95 -> exact
+exact mode: detected symmetry is reported, not imposed (choose 'Impose' to enforce it)
+exact mode: tolerance 0.0377 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  2.5D along y (76.2 % of the area) with 4 off-axis cylinder(s): hole d=4.000, hole d=4.000, hole d=6.000, hole d=6.000
+  2.5D along y with 1 revolved group(s) about axes along y
+  2.5D along y with 2 slanted planar face(s)
+  snapping: 1 of 1 loop(s) snapped to clean geometry
+  2.5D: construction failed (StdFail_NotDone: BRep_API: command not done); using the surface arrangement
+  2.5D: passes with the greedy profile fit
+mode: exact
+tolerance: 0.0377 mm
+symmetry imposed: none (detected: D2 about frame axis x)
+solid valid: True, faces: 24
+deviation:
+  ref_to_model  mean 0.0052  median 0.0000  p95 0.0267  max 0.1194 mm
+  model_to_ref  mean 0.0052  median 0.0000  p95 0.0266  max 0.1197 mm
+  volume ref 10165.91  model 10149.49 mm^3  (-0.16 %)
+time: 12.5 s
+script: feature script, verified: volume 0.0000 %, max distance 0.0032 mm (9.6s)
+SolidWorks script: checked on the CadQuery API stand-in (API stand-in: volume 0.0000 %, max distance 0.0032 mm, 33 dimension(s), 24 relation(s)) (22.1s)
+saved: out\exact-real-new\snapring\snapring_exact.step, out\exact-real-new\snapring\snapring_exact.stl, out\exact-real-new\snapring\snapring_exact.py, out\exact-real-new\snapring\snapring_solidworks.py, out\exact-real-new\snapring\snapring_exact_report.txt
