@@ -38,6 +38,7 @@ class Options:
     rods: bool = True                  # try rod frames (straight round rods, a sphere at each node) next
     heightfield: bool = True           # try height-field plates (sections lofted along x) next
     quadshell: bool = True             # try solids between ellipsoids and planes (cap shells) next
+    hybrid: bool = True                # try a base body with rods on it before the general exact path
     export_script: bool = True         # write a verified CadQuery script (exact mode)
     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
     # acceptance (exact mode): a result farther from the STL than this is reported, not written
@@ -166,20 +167,28 @@ def run(path, o: Options, log=None, mesh=None):
         exact_spec = spec if o.symmetry == "manual" else None
         if spec is not None and exact_spec is None:
             log("exact mode: detected symmetry is reported, not imposed (choose 'Impose' to enforce it)")
-        try:
-            opts["symmetry_hint"] = spec          # detected group: used only to propose fits
-            res = exact.reconstruct(mesh, opts, spec=exact_spec, log=log)
-            if not res.extras.get("passed", False):
-                log("WARNING: exact result failed the volume/validity check; inspect the deviation map")
-                if o.mode == "auto" and cf_ < 0.6:
-                    log("falling back to smooth mode")
-                    res = None
-                    mode = "smooth"
-        except Exception as e:
-            log(f"exact mode failed: {e}")
-            if o.mode != "auto" or cf_ >= 0.6:
-                raise
-            mode = "smooth"
+        if o.hybrid:                              # a base body with rods and node spheres on it
+            from to2cad.exact import hybrid
+            try:
+                res = hybrid.reconstruct(mesh, opts, log=log)
+            except Exception as e:
+                log(f"  hybrid: failed ({type(e).__name__}: {str(e)[:80]})")
+                res = None
+        if res is None:
+            try:
+                opts["symmetry_hint"] = spec          # detected group: used only to propose fits
+                res = exact.reconstruct(mesh, opts, spec=exact_spec, log=log)
+                if not res.extras.get("passed", False):
+                    log("WARNING: exact result failed the volume/validity check; inspect the deviation map")
+                    if o.mode == "auto" and cf_ < 0.6:
+                        log("falling back to smooth mode")
+                        res = None
+                        mode = "smooth"
+            except Exception as e:
+                log(f"exact mode failed: {e}")
+                if o.mode != "auto" or cf_ >= 0.6:
+                    raise
+                mode = "smooth"
     if res is None and mode == "smooth":
         from to2cad.mesh import smooth
         if spec is not None and o.symmetry == "auto" and spec.cyclic > 1 and (spec.dihedral or spec.mirrors):

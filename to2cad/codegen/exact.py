@@ -1002,6 +1002,17 @@ def generate(res, name, tol, log=print):
             return code, "feature", msg
         msgs.append("ellipsoid-shell script " + msg)
         code = None
+    hy = res.extras.get("hybrid")
+    if hy is not None:                           # a base body and a rod frame, fused
+        from to2cad.exact import hybrid
+        code, m = hybrid.cadquery_code(hy, name, tol, log=log)
+        if code is not None:
+            ok, msg = verify(code, res.shape, tol)
+            if ok:
+                return code, "feature", msg
+            m = msg
+        msgs.append("hybrid script " + m)
+        code = None
     rd = res.extras.get("rods")
     if rd is not None:                           # a rod frame: rods and node spheres, fused
         from to2cad.exact import struts

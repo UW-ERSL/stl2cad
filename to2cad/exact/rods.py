@@ -121,6 +121,17 @@ def _arc_mid(arc, p0, p1, ends):
 def detect(mesh, tol, log=print, n_samples=30000):
     """Rods and node spheres of a rod frame, or None when the mesh is not one (a vertex on no fitted surface)."""
     t0 = time.time()
+    found = fit_rods(mesh, tol, log, n_samples)
+    if found is None:
+        return None
+    V, rods, on = found
+    return _assemble(V, rods, on, tol, log, t0)
+
+
+def fit_rods(mesh, tol, log=print, n_samples=30000):
+    """(vertices, rods, on): the straight rods found by the medial points (each: axis point q, direction u,
+    radius r, the extent t0 to t1 of its surface's vertices along u, ends, out) and which vertices lie on a rod;
+    None when a strut does not fit a cylinder."""
     P, N, d = struts._rays(mesh, n_samples)
     ok = np.isfinite(d) & (d < 0.08 * float(np.linalg.norm(mesh.extents)))
     C = P[ok] - 0.5 * d[ok][:, None] * N[ok]
@@ -184,10 +195,10 @@ def detect(mesh, tol, log=print, n_samples=30000):
     for x in rods:
         x["ends"] = [x["q"] + x["t0"] * x["u"], x["q"] + x["t1"] * x["u"]]
         x["out"] = [-x["u"], x["u"]]
-    return _assemble(V, rods, on, tol, log, t0)
+    return V, rods, on
 
 
-def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP):
+def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP, rest_out=None):
     """Nodes, node spheres and the model (struts format) from fitted rods: each rod has r, its two end points
     (ends) and the outward directions there (out: from the rod past its end); an arc rod also its circle
     (arc: centre, normal, radius)."""
@@ -238,7 +249,9 @@ def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP):
         for a in g:
             end_node[(ends[a][0], ends[a][1])] = len(nodes)
         nodes.append(dict(c=sphere["c"] if sphere else c0, sphere=sphere, rods=[i for i, _, _ in members]))
-    if rest.sum() > max(3, 1e-4 * len(V)):          # a few stray vertices: left to the deviation check
+    if rest_out is not None:                        # a hybrid: the vertices on no rod or sphere are its other body
+        rest_out[:] = rest
+    elif rest.sum() > max(3, 1e-4 * len(V)):        # a few stray vertices: left to the deviation check
         far = V[rest]
         log(f"  rods: {int(rest.sum())} vertices lie on no rod or node sphere (e.g. {np.round(far[0], 3)})")
         return None
