@@ -234,8 +234,11 @@ def split(mesh, opts, log=print):
         if b is None:
             continue
         shape = None
-        for x, y in ((b, a), (a, b)):              # OCC can drop a piece in one order (hybrid_031's script)
-            f = x.fuse(y).clean()
+        for f in (lambda: b.fuse(a).clean(), lambda: a.fuse(b).clean(), lambda: b.fuse(a), lambda: a.fuse(b)):
+            try:                                   # OCC can drop a piece in one order (hybrid_031's script)
+                f = f()
+            except Exception:
+                continue
             if f.isValid() and len(f.Solids()) == 1 and \
                     f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
                 shape = f
@@ -415,10 +418,29 @@ def piece(src):
 
 
 def fuse(a, b):
-    """a and b fused; in the other order if OCC drops a piece (the union is at least the larger piece plus most
-    of the smaller: they overlap in a thin layer only)."""
-    for x, y in ((a, b), (b, a)):
-        f = x.fuse(y).clean()
+    """a and b fused: the first of these that gives one valid solid holding the larger piece and most of the
+    smaller (they overlap in a thin layer only): each order, cleaned or not, then a fuzzy fuse (OCC can drop a
+    piece or leave an invalid solid, differently on Windows and Linux)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from OCP.TopTools import TopTools_ListOfShape
+
+    def fuzzy(x, y):
+        A, B = TopTools_ListOfShape(), TopTools_ListOfShape()
+        A.Append(x.wrapped)
+        B.Append(y.wrapped)
+        op = BRepAlgoAPI_Fuse()
+        op.SetArguments(A)
+        op.SetTools(B)
+        op.SetFuzzyValue(1e-5)
+        op.Build()
+        return cq.Shape.cast(op.Shape())
+    tries = [lambda: a.fuse(b).clean(), lambda: b.fuse(a).clean(), lambda: a.fuse(b), lambda: b.fuse(a),
+             lambda: fuzzy(a, b).clean(), lambda: fuzzy(a, b)]
+    for t in tries:
+        try:
+            f = t()
+        except Exception:
+            continue
         if f.isValid() and len(f.Solids()) == 1 and \
                 f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
             return f
