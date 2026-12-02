@@ -77,6 +77,7 @@ def parse_report(text):
     m = re.search(r'^SolidWorks script: (.*)$', text, re.M)
     out['solidworks'] = bool(m and m.group(1).startswith('checked'))
     out['solidworks_cq_failed'] = bool(m and m.group(1).startswith('written, CadQuery check failed'))
+    out['solidworks_no_check'] = bool(m and m.group(1).startswith('written, no stand-in check'))
     out['solidworks_msg'] = m.group(1)[:200] if m else 'no feature sequence'
     return out
 
@@ -138,22 +139,26 @@ def report(rows, path=None):
     by = defaultdict(list)
     for r in rows:
         by[r['generator']].append(r)
-    L = ['%-18s %4s %6s %6s %6s %8s %6s   %-28s %4s %12s' % ('generator', 'n', 'exact', 'match', 'wrong', 'rejected',
-                                                             'failed', 'CadQuery script', 'SW', 'SW CQ failed')]
+    L = ['%-18s %4s %6s %6s %6s %8s %6s   %-28s %4s %12s %11s' % ('generator', 'n', 'exact', 'match', 'wrong',
+                                                                  'rejected', 'failed', 'CadQuery script', 'SW',
+                                                                  'SW CQ failed', 'SW no check')]
     cq_failed = lambda rs: sum(1 for r in rs if r.get('solidworks_cq_failed'))
+    no_check = lambda rs: sum(1 for r in rs if r.get('solidworks_no_check'))
     for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
         rs = by[g]
         c = Counter(r['result'] for r in rs)
         k = Counter(r.get('script', 'none') for r in rs)
-        L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d' % (
+        L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d %11d' % (
             g, len(rs), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'],
-            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks')), cq_failed(rs)))
+            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks')), cq_failed(rs),
+            no_check(rs)))
     c = Counter(r['result'] for r in rows)
-    L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d' % ('all', len(rows), c['exact'], c['match'], c['wrong'],
-                                                               c['rejected'], c['failed'], '',
-                                                               sum(1 for r in rows if r.get('solidworks')), cq_failed(rows)))
+    L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d %11d' % (
+        'all', len(rows), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'], '',
+        sum(1 for r in rows if r.get('solidworks')), cq_failed(rows), no_check(rows)))
     L.append('exact: volume, area to %g, box and centre to %g of the diagonal; match: to %g' % (EXACT, EXACT, MATCH))
-    L.append('SW: SolidWorks script checked on the CadQuery API stand-in; SW CQ failed: written, but the CadQuery check failed (booleans in the CadQuery API stand-in)')
+    L.append('SW: SolidWorks script checked on the CadQuery API stand-in; SW CQ failed: written, but the CadQuery check failed (booleans in the CadQuery API stand-in);\n'
+             'SW no check: written without a stand-in check (height fields; run in SolidWorks)')
     text = '\n'.join(L) + '\n'
     if path:
         open(path, 'w').write(text)
@@ -210,7 +215,8 @@ def main():
             f.write(json.dumps(out) + '\n'); f.flush()
             rows.append(out)
             print('%-40s %-6s %-12s SW %-3s %5.0fs' % (out['case'], out['result'], out.get('script', '-'),
-                                                       'yes' if out.get('solidworks') else ('CadQuery check failed' if out.get('solidworks_cq_failed') else 'no'), out['seconds']),
+                                                       'yes' if out.get('solidworks') else ('CadQuery check failed' if out.get('solidworks_cq_failed') else
+                                                        'no check' if out.get('solidworks_no_check') else 'no'), out['seconds']),
                   flush=True)
             if i % 50 == 0:
                 report(rows)

@@ -96,6 +96,20 @@ def verify(script, ref_shape, tol, timeout=900):
     return True, f"verified: volume {100 * dv:.4f} %, max distance {dmax:.4f} mm"
 
 
+def _exact_distances(P, shape):
+    """Distances (mm) of the points P to the faces of shape (OCC's exact point-to-shape distance)."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.gp import gp_Pnt
+    import cadquery as cq
+    faces = cq.Compound.makeCompound(shape.Faces()).wrapped
+    out = np.empty(len(P))
+    for i, p in enumerate(P):
+        d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex(), faces)
+        out[i] = d.Value() if d.IsDone() else np.inf
+    return out
+
+
 def _max_distance(own, other, tol, n=800, seed=0):
     """Largest distance from points of `own` to `other`. The points are vertices of a tessellation of
     `own` (they lie on its exact surface), drawn with probability proportional to their area. Each is
@@ -941,6 +955,15 @@ def generate(res, name, tol, log=print):
         return None, None, "scripts are generated for exact mode only"
     msgs = []
     code = None
+    hf = res.extras.get("heightfield")
+    if hf is not None:                           # a height-field plate: sections lofted, holes cut
+        from to2cad.exact import heightfield
+        code = heightfield.cadquery_code(hf, name)
+        ok, msg = verify(code, res.shape, tol)
+        if ok:
+            return code, "feature", msg
+        msgs.append("height-field script " + msg)
+        code = None
     rd = res.extras.get("rods")
     if rd is not None:                           # a rod frame: rods and node spheres, fused
         from to2cad.exact import struts

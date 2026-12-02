@@ -36,6 +36,7 @@ class Options:
     prism25: bool = True               # try stacked prisms (2.5D) before the surface arrangement
     wires: bool = True                 # try round wires along helices (stents, springs) first
     rods: bool = True                  # try rod frames (straight round rods, a sphere at each node) next
+    heightfield: bool = True           # try height-field plates (sections lofted along x) next
     export_script: bool = True         # write a verified CadQuery script (exact mode)
     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
     # acceptance (exact mode): a result farther from the STL than this is reported, not written
@@ -129,6 +130,15 @@ def run(path, o: Options, log=None, mesh=None):
             res = None
         if res is not None:
             mode = "exact"
+    if res is None and mode in ("auto", "exact") and o.heightfield:   # a plate between four flat sides
+        from to2cad.exact import heightfield
+        try:
+            res = heightfield.reconstruct(mesh, tol, log=log)
+        except Exception as e:
+            log(f"  height field: failed ({type(e).__name__}: {e})")
+            res = None
+        if res is not None:
+            mode = "exact"
     if res is None:
         spec, sym_report = resolve_symmetry(mesh, o, tol, log)
     if res is None and mode == "auto":
@@ -192,6 +202,20 @@ def run(path, o: Options, log=None, mesh=None):
         from to2cad.core import shape_to_mesh_checked
         res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
         res.deviation = deviation(mesh, res.mesh)
+        if res.extras.get("heightfield") is not None:
+            # the curved faces of a height field (ruled B-spline patches) are tessellated coarsely, in the STL
+            # and in the model's mesh alike (OCC: triangles up to 0.5 mm off the surface at a 0.02 mm deflection):
+            # the STL's vertices, which lie on the surface, are measured to the model's B-rep instead, and the
+            # model -> STL direction is left to the volume check
+            from to2cad.codegen.exact import _exact_distances
+            V = np.asarray(mesh.vertices, float)
+            if len(V) > 3000:
+                V = V[np.random.default_rng(0).choice(len(V), 3000, replace=False)]
+            dd = _exact_distances(V, res.shape)
+            res.deviation["ref_to_model"] = dict(mean=float(dd.mean()), median=float(np.median(dd)),
+                                                 p95=float(np.percentile(dd, 95)), max=float(dd.max()))
+            res.deviation["model_to_ref_unused"] = True
+            log(f"  height field: STL vertices to the model's faces: max {dd.max():.4f} mm (exact distances)")
         if merged and res.mode == "exact":
             # the union of overlapping shells keeps faces where the shells meet inside the part; points on
             # them lie inside the model and far from its surface, and are not counted against it
@@ -236,7 +260,8 @@ def rejection(res, tol, o):
     why = []
     if not res.valid:
         why.append("invalid solid")
-    far = max(d.get("ref_to_model_outer_max", d["ref_to_model"]["max"]), d["model_to_ref"]["max"])
+    far = max(d.get("ref_to_model_outer_max", d["ref_to_model"]["max"]),
+              0.0 if d.get("model_to_ref_unused") else d["model_to_ref"]["max"])
     if far > o.accept_distance * tol:
         why.append(f"max distance {far:.4f} mm > {o.accept_distance:g} x tolerance ({o.accept_distance * tol:.4f} mm)")
     dv = abs(d["volume_model"] - d["volume_ref"]) / d["volume_ref"]
@@ -309,13 +334,17 @@ def save(res, path, o, log=print, out_dir=None):
                                                          or res.extras.get("revolve") is not None
                                                          or res.extras.get("plates") is not None
                                                          or res.extras.get("oblique") is not None
-                                                         or res.extras.get("rods") is not None):
+                                                         or res.extras.get("rods") is not None
+                                                         or res.extras.get("heightfield") is not None):
         from to2cad.solidworks.swgen import solidworks_script, solidworks_revolve_script, verify_with_standin
         t0 = time.time()
         swname = base + "_solidworks"
         tol_ = res.extras.get("tolerance", 0.1)
         try:
-            if res.extras.get("rods") is not None:
+            if res.extras.get("heightfield") is not None:
+                from to2cad.solidworks.swheight import solidworks_heightfield_script
+                code = solidworks_heightfield_script(res.extras["heightfield"], swname)
+            elif res.extras.get("rods") is not None:
                 from to2cad.exact.struts import solidworks_code as rods_sw
                 code = rods_sw(res.extras["rods"], swname)
             elif res.extras.get("revolve") is not None:
@@ -327,9 +356,14 @@ def save(res, path, o, log=print, out_dir=None):
                 code = solidworks_script(res.extras["prism25"], swname)
         except ValueError as e:                  # a feature the generator cannot express
             code, ok1, ok2, m1 = None, False, False, str(e)
-        if code is not None:
+        no_check = code is not None and res.extras.get("heightfield") is not None
+        if no_check:                             # height fields: lofts through splines, checked in SolidWorks only
+            ok1 = ok2 = True
+            m1 = m2 = ""
+        elif code is not None:
             # both default-direction conventions for cuts and bosses must give the same part
-            dims = res.extras.get("rods") is None            # rod frames: 3D lines and sweeps, no sketch dimensions
+            # rod frames and height fields: 3D lines, sweeps and spline sections, no sketch dimensions
+            dims = res.extras.get("rods") is None and res.extras.get("heightfield") is None
             ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False, dims=dims)
             ok2, m2 = (ok1, m1) if not dims else verify_with_standin(code, res.shape, tol_, cut_reversed=False,
                                                                      boss_reversed=True)
@@ -349,7 +383,8 @@ def save(res, path, o, log=print, out_dir=None):
                 fh.write(code)
             files.append(f)
             msg = (f"written, CadQuery check failed ({failed})" if cq_failed else
-                   f"checked on the CadQuery API stand-in ({m1})") + f" ({time.time() - t0:.1f}s)"
+                   "written, no stand-in check (the script checks each loft's volume in SolidWorks)" if no_check
+                   else f"checked on the CadQuery API stand-in ({m1})") + f" ({time.time() - t0:.1f}s)"
         else:
             msg = "not written: " + failed
         log("SolidWorks script: " + msg)

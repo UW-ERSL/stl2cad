@@ -314,6 +314,8 @@ class Sketch:
                 es.append(cq.Edge.makeThreePointArc(P(e[1]), P(e[2]), P(e[3])))
             elif e[0] == "earc":
                 es.append(earc_edge(e, P, n))
+            elif e[0] == "spline":                   # natural spline (CreateSpline2) through the points
+                es.append(_spline_edge(K * np.array([self.to_model(q) for q in e[1:]], float), n=4))
             elif e[0] == "ellipse":
                 c, pa, pb = (np.array(q, float) for q in e[1:4])
                 a, b = np.linalg.norm(pa - c), np.linalg.norm(pb - c)
@@ -613,8 +615,10 @@ class SketchManager:
     def CreateSpline2(self, pts, natural):
         """Spline through points (flat x, y, z in m) in a 3D sketch; natural ends (the only case swframe uses)."""
         v = list(pts.value if isinstance(pts, VARIANT) else pts)
-        if not getattr(self._sk, "is3d", False) or len(v) < 6 or not natural:
+        if len(v) < 6 or not natural:
             return None
+        if not getattr(self._sk, "is3d", False):     # a 2D sketch (height-field sections): sketch x, y
+            return self._add(("spline",) + tuple(tuple(v[k:k + 2]) for k in range(0, len(v), 3)))
         return self._add(("spline",) + tuple(tuple(v[k:k + 3]) for k in range(0, len(v), 3)))
 
     def CreatePoint(self, x, y, z):
@@ -1258,7 +1262,8 @@ class FeatureManager:
         if cl:
             body = cq.Solid.sweep_multi(profs, cl[0], True, False)
         else:                                # straight loft between the sections
-            body = _cone(profs) or cq.Solid.makeLoft(profs, True)
+            body = (_cone(profs) or cq.Solid.makeLoft(profs, True)) if len(profs) == 2 else \
+                cq.Solid.makeLoft(profs, False)     # through more than two sections: smooth (heightfield)
         before = m.body
         if before is None:
             m.body = body
