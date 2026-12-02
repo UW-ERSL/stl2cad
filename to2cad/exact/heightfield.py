@@ -48,12 +48,19 @@ def _refit_from_spans(xs, zs, idx, P, y0, y1):
     next to them, the other sections' heights fixed: for sections whose own vertices do not fix their splines
     (the STL drew a nearly straight section curve as one segment). A point of the ruled surface between sections
     i and j at the fraction a of the way is (1 - a) C_i(u) + a C_j(u), u the curves' normalized parameter.
-    Returns (heights of all sections, max error)."""
+    Returns (heights of all sections, max error or None, the sections refitted)."""
     from scipy.optimize import least_squares
     n = len(zs[0])
     ys = np.linspace(y0, y1, n)
     u = np.linspace(0, 1, 400)
-    idx = list(idx)
+    def count(k):
+        a, b = xs[k], xs[k + 1]
+        return int(((P[:, 0] > a + 1e-6 * (b - a)) & (P[:, 0] < b - 1e-6 * (b - a))).sum())
+    # a section whose spans have no vertices inside (the STL drew them as flat triangles) is not fixed by any
+    # vertex: it stays as fitted to its own vertices (straight between them)
+    idx = [i for i in idx if (i > 0 and count(i - 1) > 0) or (i < len(xs) - 1 and count(i) > 0)]
+    if not idx:
+        return [list(z) for z in zs], None, []
     spans = []
     for k in range(len(xs) - 1):
         if k not in idx and k + 1 not in idx:
@@ -75,14 +82,16 @@ def _refit_from_spans(xs, zs, idx, P, y0, y1):
         for k, Q, w in spans:
             (yi, zi), (yj, zj) = c[k], c[k + 1]
             for (_, y, zq), a in zip(Q, w):
-                r.append(np.interp(y, (1 - a) * yi + a * yj, (1 - a) * zi + a * zj) - zq)
+                r.append(_at((1 - a) * yi + a * yj, (1 - a) * zi + a * zj, y) - zq)
         return np.array(r)
     v0 = np.concatenate([np.asarray(zs[i], float) for i in idx])
+    if sum(len(Q) for _, Q, _ in spans) < len(v0):  # too few vertices to fix the splines
+        return [list(z) for z in zs], None, []
     sol = least_squares(res, v0, xtol=1e-10, ftol=1e-10)
     out = [list(z) for z in zs]
     for m, i in enumerate(idx):
         out[i] = [float(z) for z in sol.x[m * n:(m + 1) * n]]
-    return out, float(np.abs(res(sol.x)).max())
+    return out, float(np.abs(res(sol.x)).max()), idx
 
 
 def _fit_section(Y, Z, y0, y1, n):
@@ -93,12 +102,19 @@ def _fit_section(Y, Z, y0, y1, n):
     Y, Z = Y[o], Z[o]
     ys = np.linspace(y0, y1, n)
 
-    def res(z):
-        cy, cz = _curve(ys, z, 600)
-        return np.interp(Y, cy, cz) - Z
+    def res(z, m=600):
+        return _at(*_curve(ys, z, m), Y) - Z
     s = least_squares(res, np.interp(ys, Y, Z), xtol=1e-12, ftol=1e-12)
-    cy, cz = _curve(ys, s.x)
-    return s.x, float(np.abs(np.interp(Y, cy, cz) - Z).max())
+    return s.x, float(np.abs(res(s.x, 1500)).max())
+
+
+def _at(cy, cz, Y):
+    """z of the sampled curve (cy, cz) at Y: cubic through the samples (linear interpolation of 600 samples is
+    off by up to 1e-4 mm on a curved section, enough to miss 1e-6 of the volume)."""
+    from scipy.interpolate import CubicSpline
+    if np.all(np.diff(cy) > 0):
+        return CubicSpline(cy, cz)(Y)
+    return np.interp(Y, cy, cz)
 
 
 def _frame(mesh):
@@ -222,10 +238,16 @@ def detect(mesh, tol, log=print):
                 idx = np.flatnonzero(flags)
                 if not len(idx):
                     continue
-                zs, e = _refit_from_spans(sx, [s_[key] for s_ in secs], idx, P[sel], lo[1], hi[1])
-                for i in idx:
+                zs, e, done = _refit_from_spans(sx, [s_[key] for s_ in secs], idx, P[sel], lo[1], hi[1])
+                left = [i for i in idx if i not in done]
+                if left:
+                    log(f"  height field: section(s) {', '.join(map(str, left))} ({key}): too few vertices on the "
+                        "section and its spans to fix the spline; taken straight between its vertices")
+                if not done:
+                    continue
+                for i in done:
                     secs[i][key] = zs[i]
-                log(f"  height field: section(s) {', '.join(map(str, idx))} ({key}) refitted from their spans: "
+                log(f"  height field: section(s) {', '.join(map(str, done))} ({key}) refitted from their spans: "
                     f"max error {e:.4f} mm")
                 worst = max(worst, e)
             if worst > tol:

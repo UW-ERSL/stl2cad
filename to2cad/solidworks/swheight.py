@@ -4,7 +4,7 @@ lines), then the holes cut.
 
 A SolidWorks loft does not follow the model's ruled surfaces between two sections: the ruling lines of OCC's
 ruled loft join points of equal curve parameter, a SolidWorks loft its own correspondence (0.5 to 0.9 mm apart
-on generated plates). The sketches between the sections are cut from the model itself (exact), so the loft
+on generated plates). The sketches between the sections are the model's own curves there (exact), so the loft
 only interpolates between curves SUB times closer. Each spline is drawn through SAMPLES points of the model's
 curve (CreateSpline2 has natural ends). Each loft's volume is checked against the CadQuery model. Uses the
 runtime of the strut scripts (planes, sketches, volume checks).
@@ -27,35 +27,28 @@ def _stage_volumes(model):
     return out
 
 
-def _cut_points(solid, x, model):
-    """(bottom, top) point lists (mm) of the plate's section by the plane at x: SAMPLES points each, evenly spaced
-    along the curve, from y0 to y1."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
-    from OCP.gp import gp_Pln, gp_Pnt, gp_Dir
-    import cadquery as cq
-    sec = BRepAlgoAPI_Section(solid.wrapped, gp_Pln(gp_Pnt(x, 0, 0), gp_Dir(1, 0, 0)))
-    sec.Build()
+def _span_points(model, i, a):
+    """(bottom, top) point lists (mm) of the plate's section at the fraction a of the way from section i to
+    section i + 1: SAMPLES points each, evenly spaced along the curve, from y0 to y1. A ruled loft's ruling lines
+    join equal normalized parameters of the two section curves (heightfield._curve_u), so the curve there is
+    (1 - a) C_i(u) + a C_i+1(u)."""
+    from to2cad.exact.heightfield import _curve_u
     y0, y1 = model["y"]
-    z0, z1 = model["z"]
-    mid = 0.5 * (z0 + z1)
-    pts = []
-    for e in cq.Shape.cast(sec.Shape()).Edges():
-        P = np.array([e.positionAt(t).toTuple() for t in np.linspace(0, 1, 400)])
-        if np.ptp(P[:, 1]) < 1e-9:              # a side line (y = y0 or y1)
-            continue
-        pts.append(P)
-    P = np.vstack(pts)
+    s0, s1 = model["sections"][i], model["sections"][i + 1]
+    x = (1 - a) * s0["x"] + a * s1["x"]
+    u = np.linspace(0, 1, 2001)
     out = []
-    for upper in (False, True):
-        Q = P[(P[:, 2] > mid) == upper]
-        if model["kind"] == "anchored" and not upper:
-            Q = np.array([[x, y0, z0], [x, y1, z0]])
-        Q = Q[np.argsort(Q[:, 1])]
-        _, k = np.unique(np.round(Q[:, 1], 9), return_index=True)
-        Q = Q[k]
-        d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q[:, 1:], axis=0), axis=1))]
-        s_ = np.linspace(0, d[-1], SAMPLES if len(Q) > 2 else 2)
-        out.append(np.c_[np.full(len(s_), x), np.interp(s_, d, Q[:, 1]), np.interp(s_, d, Q[:, 2])].tolist())
+    for key in ("bot", "top"):
+        if key == "bot" and model["kind"] == "anchored":
+            z0 = model["z"][0]
+            out.append([[x, y0, z0], [x, y1, z0]])
+            continue
+        ys = np.linspace(y0, y1, len(s0[key]))
+        c0, c1 = _curve_u(ys, s0[key], u), _curve_u(ys, s1[key], u)
+        Y, Z = (1 - a) * c0[0] + a * c1[0], (1 - a) * c0[1] + a * c1[1]
+        d = np.r_[0, np.cumsum(np.hypot(np.diff(Y), np.diff(Z)))]
+        t = np.linspace(0, d[-1], SAMPLES)
+        out.append(np.c_[np.full(SAMPLES, x), np.interp(t, d, Y), np.interp(t, d, Z)].tolist())
     return out
 
 
@@ -64,21 +57,14 @@ def solidworks_heightfield_script(model, name):
     from to2cad.exact.struts import _SW_STRUTS
     if not np.allclose(np.asarray(model["R"], float), np.eye(3)):
         raise ValueError("a height field turned in the part's frame has no SolidWorks form yet")
-    from to2cad.exact.heightfield import build
     vols = _stage_volumes(model)
-    plain = build(dict(model, holes=[]))
     xs = [s["x"] for s in model["sections"]]
     spans = []
-    for a, b in zip(xs[:-1], xs[1:]):
+    for i in range(len(xs) - 1):
         sk = []
         for j in range(SUB + 1):
-            x = a + (b - a) * j / SUB
-            x = a if j == 0 else (b if j == SUB else x)
-            bot, top = _cut_points(plain, min(max(x, xs[0] + 1e-9), xs[-1] - 1e-9) if j in (0, SUB) else x, model)
-            for P in (bot, top):                   # exactly on the plane x
-                for p in P:
-                    p[0] = x
-            sk.append(dict(x=x, bot=bot, top=top, flat=model["kind"] == "anchored"))
+            bot, top = _span_points(model, i, j / SUB)
+            sk.append(dict(x=bot[0][0], bot=bot, top=top, flat=model["kind"] == "anchored"))
         spans.append(sk)
     data = dict(spans=spans, holes=model["holes"], z=list(model["z"]), stages=vols)
     runtime = _SW_STRUTS[:_SW_STRUTS.index("def build():")]
