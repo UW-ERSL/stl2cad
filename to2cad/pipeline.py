@@ -37,6 +37,7 @@ class Options:
     wires: bool = True                 # try round wires along helices (stents, springs) first
     rods: bool = True                  # try rod frames (straight round rods, a sphere at each node) next
     heightfield: bool = True           # try height-field plates (sections lofted along x) next
+    quadshell: bool = True             # try solids between ellipsoids and planes (cap shells) next
     export_script: bool = True         # write a verified CadQuery script (exact mode)
     export_solidworks: bool = True     # write a SolidWorks feature-tree script (2.5D results)
     # acceptance (exact mode): a result farther from the STL than this is reported, not written
@@ -116,6 +117,15 @@ def run(path, o: Options, log=None, mesh=None):
             res = wires.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  wires: failed ({type(e).__name__}: {e})")
+            res = None
+        if res is not None:
+            mode = "exact"
+    if res is None and mode in ("auto", "exact") and o.quadshell:     # ellipsoids clipped by planes
+        from to2cad.exact import quadshell
+        try:
+            res = quadshell.reconstruct(mesh, tol, log=log)
+        except Exception as e:
+            log(f"  ellipsoid shell: failed ({type(e).__name__}: {e})")
             res = None
         if res is not None:
             mode = "exact"
@@ -202,8 +212,8 @@ def run(path, o: Options, log=None, mesh=None):
         from to2cad.core import shape_to_mesh_checked
         res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
         res.deviation = deviation(mesh, res.mesh)
-        if res.extras.get("heightfield") is not None:
-            # the curved faces of a height field (ruled B-spline patches) are tessellated coarsely, in the STL
+        if res.extras.get("heightfield") is not None or res.extras.get("quadshell") is not None:
+            # the curved faces of a height field (ruled B-spline patches) or an ellipsoid are tessellated coarsely, in the STL
             # and in the model's mesh alike (OCC: triangles up to 0.5 mm off the surface at a 0.02 mm deflection):
             # the STL's vertices, which lie on the surface, are measured to the model's B-rep instead, and the
             # model -> STL direction is left to the volume check
@@ -215,13 +225,13 @@ def run(path, o: Options, log=None, mesh=None):
             res.deviation["ref_to_model"] = dict(mean=float(dd.mean()), median=float(np.median(dd)),
                                                  p95=float(np.percentile(dd, 95)), max=float(dd.max()))
             res.deviation["model_to_ref_unused"] = True
-            log(f"  height field: STL vertices to the model's faces: max {dd.max():.4f} mm (exact distances)")
+            log(f"  STL vertices to the model's faces: max {dd.max():.4f} mm (exact distances)")
             # the STL's own volume differs from the part's by its chord error (over 1 % on strongly curved
             # plates): the volume check uses the volume of the surface through the STL's vertices instead
             if len(mesh.faces) <= 20000:
                 from to2cad.codegen.exact import surface_volume
                 vs, sag = surface_volume(mesh, res.shape)
-                log(f"  height field: STL volume {mesh.volume:.2f}, with the chord error over each triangle "
+                log(f"  STL volume {mesh.volume:.2f}, with the chord error over each triangle "
                     f"{vs:.2f} mm^3 (largest chord error {sag:.4f} mm)")
                 from to2cad.core import mass_props
                 res.deviation["volume_ref"] = vs

@@ -983,6 +983,15 @@ def generate(res, name, tol, log=print):
             return code, "feature", msg
         msgs.append("height-field script " + msg)
         code = None
+    qs = res.extras.get("quadshell")
+    if qs is not None:                           # ellipsoids less cavities, clipped by planes
+        from to2cad.exact import quadshell
+        code = quadshell.cadquery_code(qs, name)
+        ok, msg = verify(code, res.shape, tol)
+        if ok:
+            return code, "feature", msg
+        msgs.append("ellipsoid-shell script " + msg)
+        code = None
     rd = res.extras.get("rods")
     if rd is not None:                           # a rod frame: rods and node spheres, fused
         from to2cad.exact import struts
