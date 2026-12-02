@@ -131,8 +131,8 @@ def detect(mesh, tol, log=print):
         if len(P) < 20:
             continue
         e = _ellipsoid(*_fit_quadric(P))
-        if e is None or _distance(P, e).max() > FIT * size * 10:
-            return None
+        if e is None or _distance(P, e).max() > FIT * size * 10 or e[2].max() > 2 * size:
+            return None                                # not an ellipsoid (a cylinder fits one with a long axis)
         if not any(np.allclose(f[0], e[0], atol=1e-3 * size) and
                    np.allclose(np.sort(f[2]), np.sort(e[2]), atol=1e-3 * size) for f in ells):
             ells.append(e)
@@ -167,6 +167,11 @@ def detect(mesh, tol, log=print):
         if not on:
             return None
         face_of[f] = on[0]
+    # most of the surface on the ellipsoids, and few planes, each of some size: otherwise another kind of part
+    # (an extrusion whose one curved patch fits an ellipsoid)
+    if mesh.area_faces[face_of >= 0].sum() < 0.5 * mesh.area or len(planes) > 12 or \
+            any(mesh.area_faces[p[2]].sum() < 1e-3 * mesh.area for p in planes):
+        return None
     model_e = []
     for k, (m, U, r) in enumerate(E):
         fe = np.flatnonzero(face_of == k)

@@ -10,11 +10,10 @@ For each case folder below DIR (a truth.json with a step file), in its own proce
   2. the rebuilt STEP is compared with the case's STEP (the generator's CAD): volume and area, integrated to
      1e-9, bounding box and centre of mass, relative to the bounding-box diagonal.
 
-A case is `exact` when volume and area agree to EXACT (relative) and box and centre to EXACT of the diagonal
-(the same B-rep), `match` when they agree to MATCH (the dimensions are recovered to about the STL's facet
-accuracy: the STL is written with 0.02 mm chord error and to2cad snaps to clean values within its tolerance),
-`wrong` otherwise, `rejected` when to2cad's own acceptance check (distance and volume against the STL)
-refused the result and wrote no STEP, `failed` when no STEP was written otherwise (error or time limit). Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
+The error of a case is the largest of the four differences (volume and area relative, box and centre relative
+to the diagonal); the report gives its median and maximum by generator, and the case with the maximum. A case is
+`rejected` when to2cad's own acceptance check (distance and volume against the STL) refused the result and wrote
+no STEP, `failed` when no STEP was written otherwise (error or time limit), `built` otherwise. Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
 Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--retry failed ...] [--out OUT]
@@ -28,8 +27,6 @@ from collections import Counter, defaultdict
 for _v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ.setdefault(_v, '1')
 
-EXACT = 1e-6            # relative: volume, area; of the diagonal: bounding box, centre
-MATCH = 1e-3
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 
 
@@ -129,34 +126,49 @@ def verdict(r):
         return 'rejected'
     if 'd_volume' not in r:
         return 'failed'
-    d = max(r['d_' + k] for k in ('volume', 'area', 'bbox', 'centre'))
-    return 'exact' if d <= EXACT else 'match' if d <= MATCH else 'wrong'
+    return 'built'
+
+
+def error(r):
+    """Largest of the differences in volume, area (relative), box and centre (of the diagonal), or None."""
+    if verdict(r) != 'built':
+        return None
+    return max(r['d_' + k] for k in ('volume', 'area', 'bbox', 'centre'))
 
 
 def report(rows, path=None):
+    import numpy as np
     for r in rows:
         r['result'] = verdict(r)
+        r['error'] = error(r)
     by = defaultdict(list)
     for r in rows:
         by[r['generator']].append(r)
-    L = ['%-18s %4s %6s %6s %6s %8s %6s   %-28s %4s %12s %11s' % ('generator', 'n', 'exact', 'match', 'wrong',
-                                                                  'rejected', 'failed', 'CadQuery script', 'SW',
-                                                                  'SW CQ failed', 'SW no check')]
+    head = '%-18s %4s %6s %8s %6s %11s %9s  %-20s   %-28s %4s %12s %11s'
+    row = '%-18s %4d %6d %8d %6d %11s %9s  %-20s   %-28s %4d %12d %11d'
+    L = [head % ('generator', 'n', 'built', 'rejected', 'failed', 'median err', 'max err', '(case)', 'CadQuery script',
+                 'SW', 'SW CQ failed', 'SW no check')]
     cq_failed = lambda rs: sum(1 for r in rs if r.get('solidworks_cq_failed'))
     no_check = lambda rs: sum(1 for r in rs if r.get('solidworks_no_check'))
+
+    def errs(rs):
+        e = [(r['error'], r['case']) for r in rs if r['error'] is not None]
+        if not e:
+            return '-', '-', ''
+        worst = max(e)
+        return ('%.1e' % float(np.median([x for x, _ in e])), '%.1e' % worst[0], os.path.basename(worst[1]))
     for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
         rs = by[g]
         c = Counter(r['result'] for r in rs)
         k = Counter(r.get('script', 'none') for r in rs)
-        L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d %11d' % (
-            g, len(rs), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'],
-            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks')), cq_failed(rs),
-            no_check(rs)))
+        L.append(row % ((g, len(rs), c['built'], c['rejected'], c['failed']) + errs(rs) + (
+            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks')),
+            cq_failed(rs), no_check(rs))))
     c = Counter(r['result'] for r in rows)
-    L.append('%-18s %4d %6d %6d %6d %8d %6d   %-28s %4d %12d %11d' % (
-        'all', len(rows), c['exact'], c['match'], c['wrong'], c['rejected'], c['failed'], '',
-        sum(1 for r in rows if r.get('solidworks')), cq_failed(rows), no_check(rows)))
-    L.append('exact: volume, area to %g, box and centre to %g of the diagonal; match: to %g' % (EXACT, EXACT, MATCH))
+    L.append(row % (('all', len(rows), c['built'], c['rejected'], c['failed']) + errs(rows) + (
+        '', sum(1 for r in rows if r.get('solidworks')), cq_failed(rows), no_check(rows))))
+    L.append('err: largest difference from the case CAD in volume, area (relative), bounding box and centre of mass\n'
+             '(relative to the diagonal), over the built cases')
     L.append('SW: SolidWorks script checked on the CadQuery API stand-in; SW CQ failed: written, but the CadQuery check failed (booleans in the CadQuery API stand-in);\n'
              'SW no check: written without a stand-in check (height fields; run in SolidWorks)')
     text = '\n'.join(L) + '\n'
@@ -178,7 +190,8 @@ def main():
     ap.add_argument('--timeout', type=int, default=900, help='seconds per case')
     ap.add_argument('--redo', action='store_true'); ap.add_argument('--report', action='store_true')
     ap.add_argument('--only', nargs='*', help='generators to run')
-    ap.add_argument('--retry', nargs='*', help='run again the cases whose result is one of these (failed, wrong, ...)')
+    ap.add_argument('--retry', nargs='*', help='run again the cases whose result is one of these (failed, rejected); '
+                    'a number: also the built cases with an error above it')
     ap.add_argument('--out', help='output folder (default: the mirror of DIR under out/, see to2cad.paths)')
     a = ap.parse_args()
     from to2cad.paths import out_for
@@ -193,7 +206,13 @@ def main():
     if a.report:
         return report(rows, os.path.join(od, 'to2cad_report.txt'))
     if a.retry:                                  # the cases whose last result is one of these run again
-        keep = [r for r in rows if not (verdict(r) in a.retry and (not a.only or r.get('generator') in a.only))]
+        names = [x for x in a.retry if not re.fullmatch(r'[0-9.eE+-]+', x)]
+        above = [float(x) for x in a.retry if re.fullmatch(r'[0-9.eE+-]+', x)]
+
+        def again(r):
+            e = error(r)
+            return verdict(r) in names or (above and e is not None and e > min(above))
+        keep = [r for r in rows if not (again(r) and (not a.only or r.get('generator') in a.only))]
         print('retrying %d case(s)' % (len(rows) - len(keep)))
         rows = keep
         with open(res, 'w') as f:
@@ -214,7 +233,9 @@ def main():
             out = fut.result()
             f.write(json.dumps(out) + '\n'); f.flush()
             rows.append(out)
-            print('%-40s %-6s %-12s SW %-3s %5.0fs' % (out['case'], out['result'], out.get('script', '-'),
+            e = error(out)
+            print('%-40s %-8s %-12s SW %-3s %5.0fs' % (out['case'], '%.1e' % e if e is not None else out['result'],
+                                                       out.get('script', '-'),
                                                        'yes' if out.get('solidworks') else ('CadQuery check failed' if out.get('solidworks_cq_failed') else
                                                         'no check' if out.get('solidworks_no_check') else 'no'), out['seconds']),
                   flush=True)
