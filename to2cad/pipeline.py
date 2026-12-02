@@ -212,7 +212,7 @@ def run(path, o: Options, log=None, mesh=None):
         from to2cad.core import shape_to_mesh_checked
         res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
         res.deviation = deviation(mesh, res.mesh)
-        if res.extras.get("heightfield") is not None or res.extras.get("quadshell") is not None:
+        if any(res.extras.get(k) is not None for k in ("heightfield", "quadshell", "freeform")):
             # the curved faces of a height field (ruled B-spline patches) or an ellipsoid are tessellated coarsely, in the STL
             # and in the model's mesh alike (OCC: triangles up to 0.5 mm off the surface at a 0.02 mm deflection):
             # the STL's vertices, which lie on the surface, are measured to the model's B-rep instead, and the

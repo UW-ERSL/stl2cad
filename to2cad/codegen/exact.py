@@ -984,6 +984,15 @@ def generate(res, name, tol, log=print):
             return code, "feature", msg
         msgs.append("height-field script " + msg)
         code = None
+    ff = res.extras.get("freeform")
+    if ff is not None:                           # a fitted freeform side between two caps
+        from to2cad.exact import freeform
+        code = freeform.cadquery_code(ff, name)
+        ok, msg = verify(code, res.shape, tol)
+        if ok:
+            return code, "surface", msg
+        msgs.append("freeform script " + msg)
+        code = None
     qs = res.extras.get("quadshell")
     if qs is not None:                           # ellipsoids less cavities, clipped by planes
         from to2cad.exact import quadshell

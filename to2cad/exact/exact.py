@@ -507,6 +507,15 @@ def reconstruct(mesh, opts, spec=None, log=print):
         res = revolve.reconstruct_with_cuts(mesh, tol, log=log)   # with straight cuts across it
         if res is not None:
             return res
+        if opts.get("freeform", True):         # two flat caps and a freeform side: fitted (an approximation)
+            from to2cad.exact import freeform
+            try:
+                res = freeform.reconstruct(mesh, tol, log=log)
+            except Exception as e:
+                log(f"  freeform side: failed ({type(e).__name__}: {str(e)[:80]})")
+                res = None
+            if res is not None:
+                return res
     t = time.time()
     seg = Segmenter(mesh, tol, kinds=opts["kinds"], allow_extrusion=opts.get("allow_extrusion", False),
                     allow_facets=opts.get("allow_facets", True), log=log)
