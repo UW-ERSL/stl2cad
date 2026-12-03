@@ -144,12 +144,12 @@ def report(rows, path=None):
     by = defaultdict(list)
     for r in rows:
         by[r['generator']].append(r)
-    head = '%-18s %4s %6s %8s %6s %11s %9s  %-20s   %-28s %4s %12s %11s'
-    row = '%-18s %4d %6d %8d %6d %11s %9s  %-20s   %-28s %4d %12d %11d'
-    L = [head % ('generator', 'n', 'built', 'rejected', 'failed', 'median err', 'max err', '(case)', 'CadQuery script',
-                 'SW', 'SW CQ failed', 'SW no check')]
-    cq_failed = lambda rs: sum(1 for r in rs if r.get('solidworks_cq_failed'))
-    no_check = lambda rs: sum(1 for r in rs if r.get('solidworks_no_check'))
+    head = '%-20s %4s %5s %4s %4s %8s %8s  %-22s %6s %4s'
+    row = '%-20s %4d %5d %4d %4d %8s %8s  %-22s %6d %4d'
+    L = [head % ('generator', 'n', 'built', 'rej', 'fail', 'median', 'max', 'max case', 'script', 'SW')]
+    sw = lambda rs: sum(1 for r in rs if r.get('solidworks') or r.get('solidworks_cq_failed')
+                        or r.get('solidworks_no_check'))
+    script = lambda rs: sum(1 for r in rs if r.get('script', 'none') != 'none')
 
     def errs(rs):
         e = [(r['error'], r['case']) for r in rs if r['error'] is not None]
@@ -160,17 +160,12 @@ def report(rows, path=None):
     for g in sorted(by, key=lambda g: (min(r.get('type') or 0 for r in by[g]), g)):
         rs = by[g]
         c = Counter(r['result'] for r in rs)
-        k = Counter(r.get('script', 'none') for r in rs)
-        L.append(row % ((g, len(rs), c['built'], c['rejected'], c['failed']) + errs(rs) + (
-            ', '.join('%s %d' % kv for kv in k.most_common()), sum(1 for r in rs if r.get('solidworks')),
-            cq_failed(rs), no_check(rs))))
+        L.append(row % ((g, len(rs), c['built'], c['rejected'], c['failed']) + errs(rs) + (script(rs), sw(rs))))
     c = Counter(r['result'] for r in rows)
-    L.append(row % (('all', len(rows), c['built'], c['rejected'], c['failed']) + errs(rows) + (
-        '', sum(1 for r in rows if r.get('solidworks')), cq_failed(rows), no_check(rows))))
-    L.append('err: largest difference from the case CAD in volume, area (relative), bounding box and centre of mass\n'
-             '(relative to the diagonal), over the built cases')
-    L.append('SW: SolidWorks script checked on the CadQuery API stand-in; SW CQ failed: written, but the CadQuery check failed (booleans in the CadQuery API stand-in);\n'
-             'SW no check: written without a stand-in check (height fields; run in SolidWorks)')
+    L.append(row % (('all', len(rows), c['built'], c['rejected'], c['failed']) + errs(rows) + (script(rows), sw(rows))))
+    L.append('rej: built but rejected; median, max: error (largest difference from the case CAD in volume, relative\n'
+             'area, bounding box and centre of mass relative to the diagonal) over the built cases; script: cases with a\n'
+             'verified CadQuery script; SW: cases with a SolidWorks script (height fields: not checked before SolidWorks)')
     text = '\n'.join(L) + '\n'
     if path:
         open(path, 'w').write(text)
