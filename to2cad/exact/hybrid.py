@@ -255,7 +255,7 @@ def _piece(mesh, piece, n, d, opts, log):
         return None, None, None
     from to2cad.exact import exact
     try:
-        r = exact.reconstruct(piece, dict(opts, symmetry_hint=None), spec=None, log=lambda *a: None)
+        r = exact.reconstruct(piece, dict(opts, symmetry_hint=None, before_general=None), spec=None, log=lambda *a: None)
     except Exception:
         return None, None, None
     if r is None or r.shape is None or not r.shape.isValid() or not r.extras.get("passed", False):
@@ -319,6 +319,12 @@ def split(mesh, opts, log=print):
 
 
 def reconstruct(mesh, opts, log=print):
+    # planes only (plates): the general path builds it, as one part. A curved surface's facets meet their
+    # neighbours at small angles; between planes the edges are sharp
+    a = np.degrees(mesh.face_adjacency_angles)
+    soft = np.unique(mesh.face_adjacency[(a > 0.5) & (a < 20)])
+    if mesh.area_faces[soft].sum() < 0.005 * mesh.area:
+        return None
     res = _rods_on_base(mesh, opts, log)
     return res if res is not None else split(mesh, opts, log)
 
@@ -386,7 +392,7 @@ def _rods_on_base1(mesh, opts, log, found, gap):
         f"{int(keep.sum())} faces")
     from to2cad.exact import exact
     try:
-        bres = exact.reconstruct(sub, dict(opts, symmetry_hint=None), spec=None,
+        bres = exact.reconstruct(sub, dict(opts, symmetry_hint=None, before_general=None), spec=None,
                                 log=lambda m: log("    base: " + str(m).strip()))
     except Exception as e:
         log(f"  hybrid: the base was not rebuilt ({type(e).__name__})")

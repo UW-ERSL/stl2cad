@@ -516,6 +516,10 @@ def reconstruct(mesh, opts, spec=None, log=print):
                 res = None
             if res is not None:
                 return res
+    if opts.get("before_general") is not None:   # the hybrids: after the one-feature forms, before the general path
+        res = opts["before_general"]()
+        if res is not None:
+            return res
     t = time.time()
     seg = Segmenter(mesh, tol, kinds=opts["kinds"], allow_extrusion=opts.get("allow_extrusion", False),
                     allow_facets=opts.get("allow_facets", True), log=log)

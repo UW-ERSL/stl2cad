@@ -167,13 +167,16 @@ def run(path, o: Options, log=None, mesh=None):
         exact_spec = spec if o.symmetry == "manual" else None
         if spec is not None and exact_spec is None:
             log("exact mode: detected symmetry is reported, not imposed (choose 'Impose' to enforce it)")
-        if o.hybrid:                              # a base body with rods and node spheres on it
-            from to2cad.exact import hybrid
-            try:
-                res = hybrid.reconstruct(mesh, opts, log=log)
-            except Exception as e:
-                log(f"  hybrid: failed ({type(e).__name__}: {str(e)[:80]})")
-                res = None
+        if o.hybrid:                              # a base body with rods on it, or pieces split at a plane: tried
+            from to2cad.exact import hybrid       # after the one-feature forms (a prism, a revolved part ...)
+
+            def hybrid_try():
+                try:
+                    return hybrid.reconstruct(mesh, dict(opts, before_general=None), log=log)
+                except Exception as e:
+                    log(f"  hybrid: failed ({type(e).__name__}: {str(e)[:80]})")
+                    return None
+            opts["before_general"] = hybrid_try
         if res is None:
             try:
                 opts["symmetry_hint"] = spec          # detected group: used only to propose fits
