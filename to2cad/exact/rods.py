@@ -128,10 +128,10 @@ def detect(mesh, tol, log=print, n_samples=30000):
     return _assemble(V, rods, on, tol, log, t0)
 
 
-def fit_rods(mesh, tol, log=print, n_samples=30000):
+def fit_rods(mesh, tol, log=print, n_samples=30000, skip_bad=False):
     """(vertices, rods, on): the straight rods found by the medial points (each: axis point q, direction u,
     radius r, the extent t0 to t1 of its surface's vertices along u, ends, out) and which vertices lie on a rod;
-    None when a strut does not fit a cylinder."""
+    None when a strut does not fit a cylinder (skip_bad: such a strut is passed over, as in a part with arcs)."""
     P, N, d = struts._rays(mesh, n_samples)
     ok = np.isfinite(d) & (d < 0.08 * float(np.linalg.norm(mesh.extents)))
     C = P[ok] - 0.5 * d[ok][:, None] * N[ok]
@@ -164,6 +164,8 @@ def fit_rods(mesh, tol, log=print, n_samples=30000):
                 & (t < L + 3 * s["r"])
         if sel.sum() < 12:
             log(f"  rods: {int(sel.sum())} vertices on a strut's surface")
+            if skip_bad:
+                continue
             return None
         X = V[sel]
         q, w, r, err = _fit_cylinder(X, p0, u, float(s["r"]))
@@ -179,6 +181,8 @@ def fit_rods(mesh, tol, log=print, n_samples=30000):
             q, w, r, err = _fit_cylinder(X, q, w, r)
         if err > tol:
             log(f"  rods: a rod fits its vertices to {err:.4f} mm only (tol {tol:.4f})")
+            if skip_bad:
+                continue
             return None
         if w @ u < 0:
             w = -w
@@ -192,6 +196,8 @@ def fit_rods(mesh, tol, log=print, n_samples=30000):
         t = D @ w
         on |= (np.abs(np.linalg.norm(D - np.outer(t, w), axis=1) - r) < ON_SURFACE * tol) \
             & (t >= tq.min() - tol) & (t <= tq.max() + tol)
+    if not rods:
+        return None
     for x in rods:
         x["ends"] = [x["q"] + x["t0"] * x["u"], x["q"] + x["t1"] * x["u"]]
         x["out"] = [-x["u"], x["u"]]
@@ -353,11 +359,29 @@ def detect_bent(mesh, tol, log=print, n_samples=30000):
     """Bent rods (circular arcs, or straight) and node spheres, or None. The rods' centre points (of the local
     radius the part has most of) are split into connected runs; each run is fitted with a line or a circle,
     then with the mesh vertices on its tube."""
+    t0 = time.time()
+    found = fit_bent(mesh, tol, log, n_samples)
+    if found is None:
+        return None
+    V, rods, on = found
+    return _assemble(V, rods, on, tol, log, t0, gap=BENT_NODE_GAP)
+
+
+def fit_bent(mesh, tol, log=print, n_samples=30000, hybrid=False):
+    """The bent rods of detect_bent, before their nodes: (V, rods, on) or None. hybrid: the part also has a
+    base body; runs of centre points that are not circular arcs (the base's) are passed over."""
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
     t0 = time.time()
     P, N, d = struts._rays(mesh, n_samples)
     ok = np.isfinite(d) & (d < 0.08 * float(np.linalg.norm(mesh.extents)))
+    if hybrid:                                       # samples on the base's large flat faces: not on a rod
+        fi = mesh.metadata[("to2cad_rays_faces", n_samples, 0)]
+        flat = np.zeros(len(mesh.faces), bool)
+        for g in mesh.facets:
+            if mesh.area_faces[g].sum() > 0.01 * mesh.area:
+                flat[g] = True
+        ok &= ~flat[fi]
     C, rr = P[ok] - 0.5 * d[ok][:, None] * N[ok], 0.5 * d[ok]
     if len(rr) < 100:
         return None
@@ -376,7 +400,7 @@ def detect_bent(mesh, tol, log=print, n_samples=30000):
     n_c, lab = connected_components(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(Cs),) * 2),
                                     directed=False)
     V = np.asarray(mesh.vertices, float)
-    rods, on = [], np.zeros(len(V), bool)
+    rods, on, grow = [], np.zeros(len(V), bool), []
     for j in range(n_c):
         X = Cs[lab == j]
         if len(X) < 40:
@@ -385,6 +409,8 @@ def detect_bent(mesh, tol, log=print, n_samples=30000):
         _, _, Vt = np.linalg.svd(X - mu)
         Q = X - mu
         if np.linalg.norm(Q - np.outer(Q @ Vt[0], Vt[0]), axis=1).max() < 0.15 * r0:
+            if hybrid:
+                continue
             log("  rods: a straight run among bent rods (not handled here)")
             return None
         n = Vt[2]
@@ -393,7 +419,9 @@ def detect_bent(mesh, tol, log=print, n_samples=30000):
         c = mu + sol[0] * Vt[0] + sol[1] * Vt[1]
         rho = float(np.sqrt(sol[2] + sol[0] ** 2 + sol[1] ** 2))
         dist, th, e1, e2 = _tube(X, c, n, rho)
-        if dist.max() > 0.15 * r0:
+        if dist.max() > 0.15 * r0 or (hybrid and rho > 0.5 * float(np.linalg.norm(mesh.extents)) * 10):
+            if hybrid:
+                continue
             log(f"  rods: a run of centre points is not a circular arc (off by {dist.max():.3f} mm)")
             return None
         start, span = _arc_range(th)
@@ -425,9 +453,44 @@ def detect_bent(mesh, tol, log=print, n_samples=30000):
         pt = lambda a: cc + rh * (np.cos(a) * f1 + np.sin(a) * f2)
         tg = lambda a: -np.sin(a) * f1 + np.cos(a) * f2
         rods.append(dict(r=r, arc=(cc, w, rh), ends=[pt(st), pt(st + sp)], out=[-tg(st), tg(st + sp)]))
+        grow.append((dv, tv, f1, f2, st, sp))
     if not rods:
         return None
-    return _assemble(V, rods, on, tol, log, t0, gap=BENT_NODE_GAP)
+    if hybrid:
+        _grow_free_ends(V, rods, grow, on, tol)
+    return V, rods, on
+
+
+def _grow_free_ends(V, rods, grow, on, tol):
+    """A hybrid's bent rods: a free end (no other rod's end near it: it enters the base, at a shallow angle the
+    run of centre points stops short) moves along the tube's vertices while they continue."""
+    E = [np.asarray(e, float) for x in rods for e in x["ends"]]
+    for i, (x, (dv, tv, f1, f2, st, sp)) in enumerate(zip(rods, grow)):
+        cc, w, rh = x["arc"]
+        r = x["r"]
+        free = [min(np.linalg.norm(np.asarray(x["ends"][k]) - e) for j, e in enumerate(E) if j // 2 != i)
+                > BENT_NODE_GAP * r for k in (0, 1)]
+        if not any(free):
+            continue
+        ont = np.abs(dv - r) < ON_SURFACE * tol
+        a = np.mod(tv[ont] - st + np.pi, 2 * np.pi) - np.pi
+        step = 2 * r / rh
+        lo, hi = 0.0, sp
+        while free[0]:
+            more = a[(a < lo) & (a > lo - step)]
+            if not len(more):
+                break
+            lo = float(more.min())
+        while free[1]:
+            more = a[(a > hi) & (a < hi + step)]
+            if not len(more):
+                break
+            hi = float(more.max())
+        st2, sp2 = st + lo, hi - lo
+        pt = lambda b: cc + rh * (np.cos(b) * f1 + np.sin(b) * f2)
+        tg = lambda b: -np.sin(b) * f1 + np.cos(b) * f2
+        x["ends"], x["out"] = [pt(st2), pt(st2 + sp2)], [-tg(st2), tg(st2 + sp2)]
+        on |= ont & (np.mod(tv - st2, 2 * np.pi) <= sp2 + tol / rh)
 
 
 def _reads_back(shape):

@@ -58,6 +58,7 @@ def _rays(mesh, n, seed=0):
         loc, ri, _ = rm.intersects_location(O[ch], -N[ch], multiple_hits=False)
         d[ch[ri]] = np.linalg.norm(loc - O[ch][ri], axis=1)
     mesh.metadata[key] = (P, N, d)
+    mesh.metadata[("to2cad_rays_faces", n, seed)] = fi          # each sample's face (the hybrid detectors)
     return P, N, d
 
 

@@ -20,40 +20,92 @@ import time
 import numpy as np
 
 
+class _Axis:
+    """A fitted rod's axis, straight (q, u, t0, t1) or a circular arc (arc: centre, normal, radius; ends):
+    s, the arc length along it (from its first end for an arc), and the distance from it."""
+
+    def __init__(self, x):
+        self.arc = x.get("arc")
+        if self.arc is None:
+            self.q, self.u = np.asarray(x["q"], float), np.asarray(x["u"], float)
+            self.s0, self.s1 = float(x["t0"]), float(x["t1"])
+        else:
+            from to2cad.exact.rods import _tube
+            c, n, rho = self.arc
+            self.c, self.rho = np.asarray(c, float), float(rho)
+            _, th, self.e1, self.e2 = _tube(np.asarray(x["ends"], float), self.c, np.asarray(n, float), self.rho)
+            self.n = np.asarray(n, float)
+            self.st = float(th[0])
+            self.span = float(np.mod(th[1] - th[0], 2 * np.pi))
+            self.s0, self.s1 = 0.0, self.rho * self.span
+
+    def param(self, P):
+        P = np.atleast_2d(np.asarray(P, float))
+        if self.arc is None:
+            D = P - self.q
+            t = D @ self.u
+            return t, np.linalg.norm(D - np.outer(t, self.u), axis=1)
+        from to2cad.exact.rods import _tube
+        d, th, _, _ = _tube(P, self.c, self.n, self.rho)
+        a = np.mod(th - self.st - 0.5 * self.span + np.pi, 2 * np.pi) - np.pi + 0.5 * self.span
+        return self.rho * a, d
+
+    def point(self, s):
+        if self.arc is None:
+            return self.q + float(s) * self.u
+        a = self.st + float(s) / self.rho
+        return self.c + self.rho * (np.cos(a) * self.e1 + np.sin(a) * self.e2)
+
+    def tangent(self, s):
+        """Unit tangent(s) at s (an array: one row each), in the direction of increasing s."""
+        s = np.asarray(s, float)
+        if self.arc is None:
+            return np.broadcast_to(self.u, s.shape + (3,))
+        a = self.st + s / self.rho
+        return -np.sin(a)[..., None] * self.e1 + np.cos(a)[..., None] * self.e2
+
+
 def _base_faces(mesh, rods, segs, spheres, tol):
     """Faces of the base: not on the rods and node spheres. A face is on them if each of its vertices lies on a
-    rod's cylinder (within its extent), a rod's end disc or a node sphere, and the face itself runs along one of
+    rod's tube (within its extent), a rod's end disc or a node sphere, and the face itself runs along one of
     the rods it touches (normal across the axis), lies in an end disc (normal along the axis) or on a sphere.
-    Faces where two rods meet have vertices on both cylinders."""
+    Faces where two rods meet have vertices on both tubes."""
     from to2cad.exact.rods import ON_SURFACE
     V, F = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
     N = np.asarray(mesh.face_normals)
+    Fc = np.asarray(mesh.triangles_center)
     on_v = np.zeros(len(V), bool)
     face_ok = np.zeros(len(F), bool)
+    tiny = np.asarray(mesh.area_faces) < 1e-6 * mesh.area    # slivers: their normals are not to be trusted
     for x, sg in zip(rods, segs):
-        q, u, r = x["q"], x["u"], x["r"]
-        D = V - q
-        t = D @ u
-        d = np.linalg.norm(D - np.outer(t, u), axis=1)
+        ax, r = _Axis(x), x["r"]
+        sliver = tiny if ax.arc is not None else np.zeros(len(F), bool)   # an arc's tube: finer, noisier faces
+        t, d = ax.param(V)
+        ft, fd = ax.param(Fc)
+        across = np.abs(np.einsum("ij,ij->i", N, ax.tangent(ft)))      # |normal . axis| at each face
+        near = np.abs(fd - r) < 0.5 * r          # the face itself on the tube (not a long face of the base
+        #                                          whose corners lie on tubes)
         # the rod's extent: its vertices', and to its model ends (a node's centre, where rods meeting without a
         # sphere end in discs through it)
-        ends = [float((np.asarray(sg[k], float) - q) @ u) for k in ("p0", "p1")]
-        lo, hi = min([x["t0"]] + ends), max([x["t1"]] + ends)
+        ends = [float(ax.param(sg[k])[0][0]) for k in ("p0", "p1")]
+        lo, hi = min([ax.s0] + ends), max([ax.s1] + ends)
         cyl = (np.abs(d - r) < ON_SURFACE * tol) & (t > lo - tol) & (t < hi + tol)
         disc = np.zeros(len(V), bool)
-        for tt in set([x["t0"], x["t1"]] + ends):
-            disc |= (np.abs(t - tt) < ON_SURFACE * tol) & (d < r + ON_SURFACE * tol)
+        for tt in set([ax.s0, ax.s1] + ends):
+            disc |= (np.abs((V - ax.point(tt)) @ ax.tangent(tt)) < ON_SURFACE * tol) & \
+                (np.linalg.norm(V - ax.point(tt), axis=1) < r + ON_SURFACE * tol)
         # an end disc short of the vertex extent (a slanted rod ending in the base, its disc's edge showing)
-        inner = (d < r + ON_SURFACE * tol) & (t > x["t0"] - tol) & (t < x["t1"] + tol)
+        inner = (d < r + ON_SURFACE * tol) & (t > ax.s0 - tol) & (t < ax.s1 + tol)
         on_v |= cyl | disc
-        face_ok |= (cyl[F].any(1) & (np.abs(N @ u) < 0.2)) | (disc[F].all(1) & (np.abs(N @ u) > 1 - 1e-3))
-        flat = inner[F].all(1) & (np.abs(N @ u) > 1 - 1e-3)
+        face_ok |= (((cyl[F].any(1) & (across < 0.2)) | (cyl[F].all(1) & sliver & (np.abs(fd - r) < 0.01 * r))) & near) | \
+            (disc[F].all(1) & (across > 1 - 1e-3))
+        flat = inner[F].all(1) & (across > 1 - 1e-3)
         on_v[F[flat].ravel()] = True
         face_ok |= flat
     for sp in spheres:
         on_s = np.abs(np.linalg.norm(V - sp["c"], axis=1) - sp["r"]) < ON_SURFACE * tol
         on_v |= on_s
-        C = np.asarray(mesh.triangles_center) - sp["c"]
+        C = Fc - sp["c"]
         face_ok |= on_s[F].any(1) & (np.abs(np.einsum("ij,ij->i", C, N)) > 0.5 * np.linalg.norm(C, axis=1))
     face_ok |= np.asarray(mesh.area_faces) < 1e-12 * mesh.area   # degenerate (a sphere's pole): no normal
     return ~(on_v[F].all(1) & face_ok)
@@ -161,25 +213,25 @@ def _close(mesh, keep, log):
 
 
 def _extend_into(base, x, k, log):
-    """Extend rod x's end k into the base solid until the end disc (sampled) lies inside it; the new end point,
-    or None if it never does within 4 rod diameters."""
+    """Extend rod x's end k into the base solid (along its axis, straight or arc) until the end disc (sampled)
+    lies inside it; the new end point, or None if it never does within 4 rod diameters."""
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Pnt
     from OCP.TopAbs import TopAbs_IN
-    u, r = x["u"], x["r"]
-    out = x["out"][k]                                      # away from the rod past this end
-    e = np.asarray(x["ends"][k], float)
-    a = np.cross(u, [1.0, 0, 0] if abs(u[0]) < 0.9 else [0, 1.0, 0])
-    a /= np.linalg.norm(a)
-    b = np.cross(u, a)
-    rim = [r * (np.cos(t) * a + np.sin(t) * b) for t in np.linspace(0, 2 * np.pi, 16, endpoint=False)]
+    ax, r = _Axis(x), x["r"]
+    se, sign = (ax.s0, -1.0) if k == 0 else (ax.s1, 1.0)
 
     def inside(p):
         c = BRepClass3d_SolidClassifier(base.wrapped, gp_Pnt(*map(float, p)), 1e-7)
         return c.State() == TopAbs_IN
     for step in range(1, 81):
-        p = e + out * (0.1 * r * step)
-        if inside(p) and all(inside(p + w) for w in rim):
+        sv = se + sign * 0.1 * r * step
+        p, u = ax.point(sv), np.asarray(ax.tangent(sv), float)
+        a = np.cross(u, [1.0, 0, 0] if abs(u[0]) < 0.9 else [0, 1.0, 0])
+        a /= np.linalg.norm(a)
+        b = np.cross(u, a)
+        if inside(p) and all(inside(p + r * (np.cos(t) * a + np.sin(t) * b))
+                             for t in np.linspace(0, 2 * np.pi, 16, endpoint=False)):
             return p
     return None
 
@@ -272,16 +324,54 @@ def reconstruct(mesh, opts, log=print):
 
 
 def _rods_on_base(mesh, opts, log=print):
+    """Straight rods on a base, else bent rods (arcs) on a base."""
+    from to2cad.exact import rods as R
+    res = _rods_on_base1(mesh, opts, log, R.fit_rods(mesh, opts["tol"], log=lambda *a: None), R.NODE_GAP)
+    if res is not None:
+        return res
+    bent = R.fit_bent(mesh, opts["tol"], log=lambda *a: None, hybrid=True)
+    res = _rods_on_base1(mesh, opts, log, bent, R.BENT_NODE_GAP)
+    if res is None and bent is not None:              # straight rods and arcs together
+        res = _rods_on_base1(mesh, opts, log, _mixed(mesh, opts["tol"], bent), R.BENT_NODE_GAP)
+    return res
+
+
+def _mixed(mesh, tol, bent):
+    """The arcs of bent and the straight rods of rods.fit_rods that are not pieces of an arc: (V, rods, on)."""
+    from to2cad.exact import rods as R
+    straight = R.fit_rods(mesh, tol, log=lambda *a: None, skip_bad=True)
+    if straight is None:
+        return None
+    V, arcs, on = bent
+    keep = []
+    on_arc = np.zeros(len(V), bool)
+    for a in arcs:
+        t, d = _Axis(a).param(V)
+        on_arc |= np.abs(d - a["r"]) < R.ON_SURFACE * tol
+    for x in straight[1]:                          # a piece of an arc: most of its vertices on an arc's tube
+        t, d = _Axis(x).param(V)
+        mine = (np.abs(d - x["r"]) < R.ON_SURFACE * tol) & (t >= x["t0"]) & (t <= x["t1"])
+        if on_arc[mine].mean() < 0.5:
+            keep.append(x)
+    if not keep:
+        return None
+    on = on.copy()
+    for x in keep:
+        t, d = _Axis(x).param(V)
+        on |= (np.abs(d - x["r"]) < R.ON_SURFACE * tol) & (t >= x["t0"] - tol) & (t <= x["t1"] + tol)
+    return V, arcs + keep, on
+
+
+def _rods_on_base1(mesh, opts, log, found, gap):
     tol = opts["tol"]
     from to2cad.core import Result
     from to2cad.exact import rods as R, struts
     t0 = time.time()
-    found = R.fit_rods(mesh, tol, log=lambda *a: None)
     if found is None:
         return None
     V, rods, on = found
     rest = np.zeros(len(V), bool)
-    model = R._assemble(V, rods, on, tol, lambda *a: None, t0, rest_out=rest)
+    model = R._assemble(V, rods, on, tol, lambda *a: None, t0, gap=gap, rest_out=rest)
     if model is None:
         return None
     spheres = [dict(c=np.asarray(s["c"], float), r=s["r"]) for s in model["spheres"]]
@@ -312,25 +402,26 @@ def _rods_on_base(mesh, opts, log=print):
             if not np.allclose(sg[key], x["ends"][k]):    # it goes to a node
                 continue
             # the end disc shows, wholly or its edge only (a slanted rod ending in the base): the end is its plane
-            tt = x["t0"] if k == 0 else x["t1"]
-            fc = np.asarray(mesh.triangles_center) - x["q"]
-            ft = fc @ x["u"]
-            fd = np.linalg.norm(fc - np.outer(ft, x["u"]), axis=1)
-            disc = (np.abs(N @ x["u"]) > 1 - 1e-6) & (fd < x["r"]) & (np.abs(ft - tt) < 2 * x["r"]) & \
-                ((N @ x["u"]) * (1 if k == 1 else -1) > 0)
+            ax = _Axis(x)
+            tt = ax.s0 if k == 0 else ax.s1
+            fc = np.asarray(mesh.triangles_center)
+            ft, fd = ax.param(fc)
+            al = np.einsum("ij,ij->i", N, ax.tangent(ft))
+            disc = (np.abs(al) > 1 - 1e-6) & (fd < x["r"]) & (np.abs(ft - tt) < 2 * x["r"]) & \
+                (al * (1 if k == 1 else -1) > 0)
             if disc.any():
-                sg[key] = x["q"] + float(np.median(ft[disc])) * x["u"]
+                sg[key] = ax.point(float(np.median(ft[disc])))
                 continue
             e = np.asarray(x["ends"][k], float)
             joined = False                                 # it meets other rods: at a node, or inside another rod
             for j, y in enumerate(rods):
                 if j == i:
                     continue
-                if min(np.linalg.norm(e - np.asarray(z)) for z in y["ends"]) < R.NODE_GAP * x["r"]:
+                if min(np.linalg.norm(e - np.asarray(z)) for z in y["ends"]) < gap * x["r"]:
                     joined = True
-                tt = (e - y["q"]) @ y["u"]
-                if y["t0"] - y["r"] < tt < y["t1"] + y["r"] and \
-                        np.linalg.norm(e - y["q"] - tt * y["u"]) < y["r"] + x["r"]:
+                ay = _Axis(y)
+                ty, dy = ay.param(e)
+                if ay.s0 - y["r"] < ty[0] < ay.s1 + y["r"] and dy[0] < y["r"] + x["r"]:
                     joined = True
             if joined:
                 continue
@@ -339,6 +430,8 @@ def _rods_on_base(mesh, opts, log=print):
                 log("  hybrid: a rod end neither shows nor lies inside the base")
                 return None
             sg[key] = p
+        if x.get("arc") is not None:                       # its midpoint between the moved ends
+            sg["m"] = R._arc_mid(x["arc"], sg["p0"], sg["p1"], x["ends"])
     # rods fused one at a time: the one-shot fuzzy fuse of a truss whose diagonals end inside the chord (their
     # end discs' rims on its surface) kept 71 mm^3 of overlap (hybrid_072)
     model["sequential"] = True
