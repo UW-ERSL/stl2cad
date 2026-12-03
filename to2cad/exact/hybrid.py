@@ -325,6 +325,17 @@ def reconstruct(mesh, opts, log=print):
     soft = np.unique(mesh.face_adjacency[(a > 0.5) & (a < 20)])
     if mesh.area_faces[soft].sum() < 0.005 * mesh.area:
         return None
+    # several closed shells: overlapping bodies (not merged), or voids made of planes (a sandwich's cores) go to
+    # the general path, which handles them; a void under a dome (curved) stays here
+    if mesh.body_count > 1:
+        B = sorted(mesh.split(only_watertight=False), key=lambda b: -np.prod(b.extents))
+        lo, hi = B[0].bounds
+        for b in B[1:]:
+            if (b.bounds[0] < lo - 1e-6).any() or (b.bounds[1] > hi + 1e-6).any():
+                return None
+            ab = np.degrees(b.face_adjacency_angles)
+            if b.area_faces[np.unique(b.face_adjacency[(ab > 0.5) & (ab < 20)])].sum() < 0.005 * b.area:
+                return None
     res = _rods_on_base(mesh, opts, log)
     return res if res is not None else split(mesh, opts, log)
 
