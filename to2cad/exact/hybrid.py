@@ -419,29 +419,31 @@ def piece(src):
 
 def fuse(a, b):
     """a and b fused: the first of these that gives one valid solid holding the larger piece and most of the
-    smaller (they overlap in a thin layer only): each order, cleaned or not, then a fuzzy fuse (OCC can drop a
-    piece or leave an invalid solid, differently on Windows and Linux)."""
+    smaller (they overlap in a thin layer only), with no sliver face: each order, cleaned or not, then fuzzy
+    fuses (OCC can drop a piece or leave an invalid solid, differently on Windows and Linux; faces of the two
+    pieces a few 1e-6 mm apart leave sliver faces, valid here but not once written to STEP)."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
     from OCP.TopTools import TopTools_ListOfShape
 
-    def fuzzy(x, y):
+    def fuzzy(x, y, v):
         A, B = TopTools_ListOfShape(), TopTools_ListOfShape()
         A.Append(x.wrapped)
         B.Append(y.wrapped)
         op = BRepAlgoAPI_Fuse()
         op.SetArguments(A)
         op.SetTools(B)
-        op.SetFuzzyValue(1e-5)
+        op.SetFuzzyValue(v)
         op.Build()
         return cq.Shape.cast(op.Shape())
     tries = [lambda: a.fuse(b).clean(), lambda: b.fuse(a).clean(), lambda: a.fuse(b), lambda: b.fuse(a),
-             lambda: fuzzy(a, b).clean(), lambda: fuzzy(a, b)]
+             lambda: fuzzy(a, b, 1e-5).clean(), lambda: fuzzy(a, b, 1e-4).clean(), lambda: fuzzy(a, b, 1e-3).clean()]
+    sliver = 1e-7 * a.BoundingBox().add(b.BoundingBox()).DiagonalLength ** 2
     for t in tries:
         try:
             f = t()
         except Exception:
             continue
-        if f.isValid() and len(f.Solids()) == 1 and \
+        if f.isValid() and len(f.Solids()) == 1 and min(x.Area() for x in f.Faces()) > sliver and \
                 f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
             return f
     return a.fuse(b).clean()

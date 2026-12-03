@@ -1053,7 +1053,12 @@ def generate(res, name, tol, log=print):
         code = None
     from to2cad.exact import plates as plates_
     obl = res.extras.get("oblique")              # an oblique prism: its profile and direction are known
-    decs = [obl] if obl is not None else plates_.decompositions(res.shape, tol, log=log)
+    if obl is not None:
+        decs = [obl]
+    elif sp is not None or res.extras.get("quadshell") is not None:
+        decs = []                                # curved pieces: no plate decomposition (and it is slow)
+    else:
+        decs = plates_.decompositions(res.shape, tol, log=log)
     tried, msg = 0, ""
     try:                                         # sheet-like parts: one extruded profile per plate
         for dec in decs:
