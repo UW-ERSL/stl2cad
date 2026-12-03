@@ -242,6 +242,11 @@ def main():
             rows.append(out)
             done_now[verdict(out)] += 1
             if i % 50 == 1:
+                if i > 1:
+                    print('%d/%d completed: %d built, %d rejected, %d failed' % (
+                        i - 1, len(cases), done_now['built'] - (verdict(out) == 'built'),
+                        done_now['rejected'] - (verdict(out) == 'rejected'),
+                        done_now['failed'] - (verdict(out) == 'failed')), flush=True)
                 print(head, flush=True)
             e = error(out)
             sw = ('yes' if out.get('solidworks') else 'unchecked' if out.get('solidworks_no_check')
