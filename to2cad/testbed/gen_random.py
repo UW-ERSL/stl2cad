@@ -7,7 +7,8 @@ CadQuery script that rebuilds design and envelope; cadtrace.py). Units mm.
 Each generator draws its dimensions, counts and placements from a seeded RNG, so a case is reproduced from
 (generator, seed). The type is known by construction. Boundary generators sit near a decision between two
 tests (a gear or near-round thin plate: extrude, not axisymmetric; a revolved cup: axisymmetric); they are drawn
-within the extrude and axisymmetric sets (mixed). 840 models: 80 per basic type, 20 masses, 100 hybrids.
+within the extrude and axisymmetric sets (mixed). 1000 models: 100 per basic type. The hybrids (type 11) come
+from gen_hybrid.
 
 Usage (from the repository root):  python -m to2cad.testbed.gen_random [OUT] [--jobs N] [--only NAME ...]   (OUT: data/exact-generated)
 """
@@ -419,39 +420,7 @@ def g_mass(rng):
     return box(bb.xlen, bb.ylen, bb.zlen, bb.xmin, bb.ymin, bb.zmin), s, dict(regions=['%d lobes' % k])
 
 
-TRUSS_D = 6        # g_hybrid planar truss: every rod piece between nodes at least this many diameters
-
-
-def g_hybrid(rng):
-    k = rng.integers(3)
-    if k == 0:                                                  # plate + rods to a node
-        S = rng.uniform(80, 140); t = rng.uniform(4, 8); r = rng.uniform(2.5, 5)
-        node = (S / 2 + rng.uniform(-15, 15), S / 2 + rng.uniform(-15, 15), rng.uniform(0.6, 0.9) * S)
-        m = int(rng.integers(3, 6))
-        s = wp(box(S, S, t))
-        for i in range(m):
-            a = 2 * math.pi * i / m + rng.uniform(-0.3, 0.3)
-            p = (S / 2 + 0.4 * S * math.cos(a), S / 2 + 0.4 * S * math.sin(a), t - 1)
-            s = s.fuse(rod(p, node, r))
-        s = s.fuse(sphere(2 * r).translate(cq.Vector(*node))).clean()
-        return box(S, S, S), s, dict(regions=['plate %.1f' % t, '%d rods r %.1f to a node' % (m, r)])
-    if k == 1:                                                  # plate + ellipsoidal shell dome
-        dom, sh, info = g_shell(rng)
-        bb = wp(dom).BoundingBox()
-        t = rng.uniform(4, 8)
-        s = sh.translate(cq.Vector(0, 0, t)).fuse(wp(box(bb.xlen, bb.ylen, t))).clean()
-        return box(bb.xlen, bb.ylen, bb.zlen + t), s, dict(regions=['base plate %.1f' % t] + info['regions'])
-    S = rng.uniform(100, 160); t = rng.uniform(4, 8); r = rng.uniform(2.5, 4)   # two plates + a planar truss
-    s = wp(box(S, S * 0.6, t).union(box(t, S * 0.6, S * 0.6)))
-    y = S * 0.3
-    top = S * 0.55
-    nmax = 1 + int((S - t - 9) // (2 * TRUSS_D * 2 * r))         # apexes >= 2 TRUSS_D diameters apart: every rod
-    xs = np.linspace(t + 3, S - 6, int(rng.integers(2, max(2, nmax) + 1)))   # piece between nodes >= TRUSS_D d
-    for i in range(len(xs) - 1):
-        s = s.fuse(rod((xs[i], y, t - 1), ((xs[i] + xs[i + 1]) / 2, y, top), r))
-        s = s.fuse(rod(((xs[i] + xs[i + 1]) / 2, y, top), (xs[i + 1], y, t - 1), r))
-    s = s.fuse(rod((t - 1, y, top), ((xs[-2] + xs[-1]) / 2, y, top), r)).clean()
-    return box(S, S * 0.6, S * 0.6), s, dict(regions=['base plate, wall', 'planar truss r %.1f' % r])
+TRUSS_D = 6        # gen_hybrid's plate_wall_truss: every rod piece between nodes at least this many diameters
 
 
 # ------------------------------------------------------------------------------------------ boundary cases
@@ -513,11 +482,11 @@ def g_axisym_mix(rng):
     return mixed(rng, ((g_axisym, 0), (g_cup, 0.15)))
 
 
-GENS = [('extrude', 1, g_extrude_mix, 80), ('stepped', 2, g_stepped, 80),
-        ('heightfield', 3, g_height, 80), ('sandwich', 4, g_sandwich, 80),
-        ('axisym', 5, g_axisym_mix, 80), ('plates', 6, g_plates, 80),
-        ('rodframe', 7, g_frame, 80), ('curved', 8, g_curved, 80), ('shell', 9, g_shell, 80),
-        ('mass', 10, g_mass, 20), ('hybrid', 11, g_hybrid, 100)]
+GENS = [('extrude', 1, g_extrude_mix, 100), ('stepped', 2, g_stepped, 100),
+        ('heightfield', 3, g_height, 100), ('sandwich', 4, g_sandwich, 100),
+        ('axisym', 5, g_axisym_mix, 100), ('plates', 6, g_plates, 100),
+        ('rodframe', 7, g_frame, 100), ('curved', 8, g_curved, 100), ('shell', 9, g_shell, 100),
+        ('mass', 10, g_mass, 100)]                             # hybrids (type 11): gen_hybrid
 
 
 SPINS = 6                                                      # builds tried with the seams moved
@@ -599,7 +568,7 @@ def status(info):
 def type_folder(t):
     """The folder of type t in the generated set (the first generator of that type names it: 01_extrude ...);
     gen_hybrid and exact_models write their cases into the same folders."""
-    n = next(n for n, t_, g, k in GENS if t_ == t)
+    n = next((n for n, t_, g, k in GENS if t_ == t), 'hybrid' if t == 11 else None)
     return '%02d_%s' % (t, n)
 
 

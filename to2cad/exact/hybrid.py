@@ -1,5 +1,5 @@
 """Hybrids of a base body and a rod frame (exact mode): straight rods and node spheres on a base that the other
-detectors build alone (a plate: gen_random.g_hybrid, plate and rods to a node).
+detectors build alone (a plate: gen_hybrid.t_plate_rods, plate and rods to a node).
 
 1. The rods are found as for a rod frame (rods.fit_rods: medial points, then a cylinder fitted to each rod's
    vertices), and the node spheres where rod ends meet (rods._assemble), without asking that every vertex lie on

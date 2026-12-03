@@ -228,7 +228,7 @@ All parts and test sets are under `data/` at the repository root:
                                  <study>_envelope.stl (TO design domain), <study>_design.stl (TO result), <study>.prj
                                  (its GEOMETRY line names the envelope), Pareto.log, results/
     data/exact-generated/              not in git; rebuilt by the seeded generators (defaults of their OUT argument)
-        basic/NN_TYPE/NAME_SEED/          gen_random.py, 840 models
+        basic/NN_TYPE/NAME_SEED/          gen_random.py, 1000 models
         hybrid/TEMPLATE/TEMPLATE_SEED/    gen_hybrid.py, 500 hybrids
         regression/NN_NAME/               exact_models.py, 21 regression models
         noisy/                            run_noise.py cache
@@ -258,13 +258,15 @@ input unchanged); and
 
 ### Randomized test sets (`testbed/gen_random.py`, `gen_hybrid.py`, `run_random.py`)
 
-`gen_random.py` draws 840 exact models from seeded generators: 80 per basic type (20 masses) and 100 hybrids. The
+`gen_random.py` draws 1000 exact models from seeded generators: 100 per basic type. The
 boundary cases are drawn within their sets: about 10 % gears and 10 % near-round thin plates among the extrudes,
 about 15 % revolved cups among the axisymmetric parts (`variant` in `truth.json`). Plates are placed at an edge of
-the box or at least 8 thicknesses in (a strip of 1.5 to 4 thicknesses reads as mass); height fields are ruled lofts. `gen_hybrid.py` draws 500
-hybrids from 10 templates combining plates, struts, curved rods and ellipsoidal shells, with clear members only
-(rods >= 8 diameters and >= 15 deg off every axis, each plate or shell kind >= 12 % of the volume, each rod kind
->= 4 %); its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
+the box or at least 8 thicknesses in (a strip of 1.5 to 4 thicknesses reads as mass); height fields are ruled lofts. `gen_hybrid.py` draws 1000
+hybrids: 50 from each of 11 templates combining plates, struts, curved rods and ellipsoidal shells, with clear
+members only (rods >= 8 diameters and >= 15 deg off every axis, each plate or shell kind >= 12 % of the volume,
+each rod kind >= 4 %, holes clear of the feet), and 450 composed parts (`mix3`, `mix4`): a plate or extruded
+block with features of 2 or 3 other kinds (struts, arches, a dome, a boss, a turned post, a lump, a wall), each
+on its own quarter of the top face; its `truth.json` lists the members and their shares. A truth may `accept` a second type (a lumpy block
 that passes the extrude test). `run_random.py DIR` classifies each model once in a seeded random rotation,
 resumes after an interruption, and `--report` writes `random_report.txt`; parts with several bodies are left out.
 The rotation is seeded by the case's flat-layout name (`rot_key`: 01_extrude_000, 11_plate_rods_000), so results

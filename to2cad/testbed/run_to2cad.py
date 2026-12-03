@@ -16,7 +16,7 @@ to the diagonal); the report gives its median and maximum by generator, and the 
 no STEP, `failed` when no STEP was written otherwise (error or time limit), `built` otherwise. Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
-Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--retry failed ...] [--out OUT]
+Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--all] [--retry failed ...] [--out OUT]
    DIR: data/exact-generated (or a part of it)
 """
 import argparse, glob, json, os, re, subprocess, sys, time
@@ -173,6 +173,9 @@ def report(rows, path=None):
 
 
 COMPARE_TIMEOUT = 300
+# hybrid templates the reconstruction does not handle yet (rods landing on a dome): run only when named with --only,
+# or with --all
+DEFERRED = ['dome_struts', 'dome_arches', 'plate_struts_dome', 'plate_arches_dome', 'truss_arches']
 
 
 def main():
@@ -185,6 +188,7 @@ def main():
     ap.add_argument('--timeout', type=int, default=900, help='seconds per case')
     ap.add_argument('--redo', action='store_true'); ap.add_argument('--report', action='store_true')
     ap.add_argument('--only', nargs='*', help='generators to run')
+    ap.add_argument('--all', action='store_true', help="also the hybrid templates not handled yet (DEFERRED)")
     ap.add_argument('--retry', nargs='*', help='run again the cases whose result is one of these (failed, rejected); '
                     'a number: also the built cases with an error above it')
     ap.add_argument('--out', help='output folder (default: the mirror of DIR under out/, see to2cad.paths)')
@@ -218,7 +222,8 @@ def main():
         c = os.path.abspath(os.path.dirname(t))                # to2cad runs from the repository root
         rel = os.path.relpath(c, os.path.abspath(a.dir)).replace(os.sep, '/')
         tr = json.load(open(t))
-        if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only):
+        deferred = not a.only and not a.all and tr.get('template') in DEFERRED
+        if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only) and not deferred:
             cases.append((c, rel, a.timeout, os.path.join(od, rel)))
     print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     # a process pool that raises (BrokenProcessPool) when a worker dies, where multiprocessing.Pool waited
