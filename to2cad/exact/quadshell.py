@@ -155,13 +155,14 @@ def _distance(P, e):
     return np.abs(f) / np.linalg.norm(g, axis=1)
 
 
-def detect(mesh, tol, log=print):
+def detect(mesh, tol, log=print, cut=None):
     """The model (dict: ellipsoids, the first of material and the others cavities; planes) or None.
 
     The ellipsoids are fitted to the larger curved patches (between flat groups) and refitted to all the
     vertices on them. A flat group of faces is a plane of the part if its vertices are not all on one ellipsoid
     (a cut across a shell's wall reaches both surfaces) or if it is large (2 % of the surface); otherwise it is
-    a flat pair of an ellipsoid's facets."""
+    a flat pair of an ellipsoid's facets. cut (n, d): the mesh is a piece sliced off by the plane n.x = d; the
+    vertices the slice made on it lie on the triangles' chords, off the ellipsoids, and count as on them."""
     t0 = time.time()
     V = np.asarray(mesh.vertices, float)
     size = float(np.linalg.norm(mesh.extents))
@@ -199,6 +200,8 @@ def detect(mesh, tol, log=print):
         E.append(e)
         near.append(_distance(V, e) < FIT * size * 10)
     near = np.array(near)                              # (ellipsoid, vertex)
+    if cut is not None:
+        near[:, np.abs(V @ np.asarray(cut[0], float) - cut[1]) < 1e-6 * size] = True
     planes, face_of = [], np.full(len(mesh.faces), -1)
     for n, d, g in groups:
         vs = np.unique(FF[g])

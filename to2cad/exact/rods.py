@@ -219,6 +219,17 @@ def _assemble(V, rods, on, tol, log, t0, gap=NODE_GAP, rest_out=None):
     groups = {}
     for a in range(len(ends)):
         groups.setdefault(find(a), []).append(a)
+    # ends close together whose axes do not meet (two rods ending side by side, e.g. inside a plate of a
+    # hybrid) are kept apart: a node there would turn each rod to a point off its axis
+    for key, g in list(groups.items()):
+        if len(g) > 1:
+            lines = [(ends[a][2], rods[ends[a][0]]["out"][ends[a][1]]) for a in g]
+            c = struts._ls_point(lines)
+            off = max(np.linalg.norm(np.cross(c - e, u / np.linalg.norm(u))) for e, u in lines)
+            if off > max(2 * tol, 0.05 * rmean):
+                del groups[key]
+                for a in g:
+                    groups[("apart", a)] = [a]
     nodes, end_node = [], {}
     rest = ~on
     for g in sorted(groups.values(), key=len, reverse=True):

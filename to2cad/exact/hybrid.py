@@ -43,8 +43,13 @@ def _base_faces(mesh, rods, segs, spheres, tol):
         disc = np.zeros(len(V), bool)
         for tt in set([x["t0"], x["t1"]] + ends):
             disc |= (np.abs(t - tt) < ON_SURFACE * tol) & (d < r + ON_SURFACE * tol)
+        # an end disc short of the vertex extent (a slanted rod ending in the base, its disc's edge showing)
+        inner = (d < r + ON_SURFACE * tol) & (t > x["t0"] - tol) & (t < x["t1"] + tol)
         on_v |= cyl | disc
         face_ok |= (cyl[F].any(1) & (np.abs(N @ u) < 0.2)) | (disc[F].all(1) & (np.abs(N @ u) > 1 - 1e-3))
+        flat = inner[F].all(1) & (np.abs(N @ u) > 1 - 1e-3)
+        on_v[F[flat].ravel()] = True
+        face_ok |= flat
     for sp in spheres:
         on_s = np.abs(np.linalg.norm(V - sp["c"], axis=1) - sp["r"]) < ON_SURFACE * tol
         on_v |= on_s
@@ -124,6 +129,9 @@ def _close(mesh, keep, log):
             loop.append(w)
             seen.add(w)
             prev, v = v, w
+        if len(loop) < 3:
+            log("  hybrid: the base's boundary has a loop of fewer than 3 vertices")
+            return None
         if (loop[0], loop[1]) not in directed:
             loop = loop[::-1]
         loops.append(loop)
@@ -182,7 +190,7 @@ def _piece(mesh, piece, n, d, opts, log):
     the plane), else the exact detectors on the piece if it is closed."""
     from to2cad.exact import quadshell
     tol = opts["tol"]
-    md = quadshell.detect(piece, tol, log=lambda *a: None)
+    md = quadshell.detect(piece, tol, log=lambda *a: None, cut=(n, d))
     if md is not None:
         quadshell.refit(md, mesh.vertices)
         for p in md["planes"]:                   # the cut: exactly the face's plane
@@ -303,6 +311,16 @@ def _rods_on_base(mesh, opts, log=print):
         for k, key in ((0, "p0"), (1, "p1")):
             if not np.allclose(sg[key], x["ends"][k]):    # it goes to a node
                 continue
+            # the end disc shows, wholly or its edge only (a slanted rod ending in the base): the end is its plane
+            tt = x["t0"] if k == 0 else x["t1"]
+            fc = np.asarray(mesh.triangles_center) - x["q"]
+            ft = fc @ x["u"]
+            fd = np.linalg.norm(fc - np.outer(ft, x["u"]), axis=1)
+            disc = (np.abs(N @ x["u"]) > 1 - 1e-6) & (fd < x["r"]) & (np.abs(ft - tt) < 2 * x["r"]) & \
+                ((N @ x["u"]) * (1 if k == 1 else -1) > 0)
+            if disc.any():
+                sg[key] = x["q"] + float(np.median(ft[disc])) * x["u"]
+                continue
             e = np.asarray(x["ends"][k], float)
             joined = False                                 # it meets other rods: at a node, or inside another rod
             for j, y in enumerate(rods):
@@ -315,13 +333,6 @@ def _rods_on_base(mesh, opts, log=print):
                         np.linalg.norm(e - y["q"] - tt * y["u"]) < y["r"] + x["r"]:
                     joined = True
             if joined:
-                continue
-            # the end disc shows: faces normal to the rod at its end
-            tt = x["t0"] if k == 0 else x["t1"]
-            fc = np.asarray(mesh.triangles_center) - x["q"]
-            fd = np.linalg.norm(fc - np.outer(fc @ x["u"], x["u"]), axis=1)
-            shows = ((np.abs(N @ x["u"]) > 1 - 1e-6) & (np.abs(fc @ x["u"] - tt) < 1e-3) & (fd < x["r"])).any()
-            if shows:
                 continue
             p = _extend_into(base, x, k, log)
             if p is None:
