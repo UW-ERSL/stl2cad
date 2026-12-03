@@ -228,19 +228,29 @@ def main():
     print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     # a process pool that raises (BrokenProcessPool) when a worker dies, where multiprocessing.Pool waited
     from concurrent.futures import ProcessPoolExecutor, as_completed
+    line = '%-40s %-9s %-8s %-10s %6s'
+    head = line % ('part', 'max error', 'CQ', 'SW', 'time')
+    cq_tag = {'feature': 'yes', 'surface': 'yes', 'construction': 'partial'}
+    done_now = Counter()
     with ProcessPoolExecutor(a.jobs) as p, open(res, 'a') as f:
         for i, fut in enumerate(as_completed([p.submit(one, c) for c in cases]), 1):
             out = fut.result()
             f.write(json.dumps(out) + '\n'); f.flush()
             rows.append(out)
+            done_now[verdict(out)] += 1
+            if i % 50 == 1:
+                print(head, flush=True)
             e = error(out)
-            print('%-40s %-8s %-12s SW %-3s %5.0fs' % (out['case'], '%.1e' % e if e is not None else out['result'],
-                                                       out.get('script', '-'),
-                                                       'yes' if out.get('solidworks') else ('CadQuery check failed' if out.get('solidworks_cq_failed') else
-                                                        'no check' if out.get('solidworks_no_check') else 'no'), out['seconds']),
-                  flush=True)
-            if i % 50 == 0:
-                report(rows)
+            sw = ('yes' if out.get('solidworks') else 'unchecked' if out.get('solidworks_no_check')
+                  else 'partial' if out.get('solidworks_cq_failed') else 'no')
+            print(line % (out['case'], '%.1e' % e if e is not None else out['result'],
+                          cq_tag.get(out.get('script'), 'no'), sw, '%.0fs' % out['seconds']), flush=True)
+    print('%d/%d completed in this round: %d built, %d rejected, %d failed' % (
+        sum(done_now.values()), len(cases), done_now['built'], done_now['rejected'], done_now['failed']))
+    print('CQ: yes = a feature script (or a fitted surface, mass), partial = a construction script (the fitted '
+          'surfaces, trimmed and sewn), no = none;\nSW: yes = checked on the CadQuery API stand-in, unchecked = '
+          'written without that check (height fields), partial = written, the stand-in check failed (plates), '
+          'no = none\n')
     report(rows, os.path.join(od, 'to2cad_report.txt'))
 
 
