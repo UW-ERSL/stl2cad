@@ -572,11 +572,19 @@ def _rods_on_base1(mesh, opts, log, found, gap):
     # rods fused one at a time: the one-shot fuzzy fuse of a truss whose diagonals end inside the chord (their
     # end discs' rims on its surface) kept 71 mm^3 of overlap (hybrid_072)
     model["sequential"] = True
-    frame = struts.build(model)
-    shape = base.fuse(frame).clean()
-    if not shape.isValid() or len(shape.Solids()) != 1:
-        log("  hybrid: the fused solid is not one valid solid")
-        return None
+    from to2cad.core import step_readback
+    for turn in range(6):                        # a node sphere's pole or seam on another surface can make the
+        frame = struts.build(model)              # STEP file read back wrong: the seams turned, as for rod frames
+        shape = base.fuse(frame).clean()
+        if not shape.isValid() or len(shape.Solids()) != 1:
+            log("  hybrid: the fused solid is not one valid solid")
+            return None
+        if not step_readback(shape):
+            break
+        for sp in model["spheres"]:
+            sp["pole"], sp["seam"] = R._orient(sp["us"], turn + 1)
+        for sg in model["segs"]:
+            sg["spin"] = R.SPIN_ROD + 29.0 * (turn + 1)
     res = Result(shape=shape, mode="exact")
     vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
     res.extras = dict(hybrid=dict(rods=model, base=bres), tolerance=tol,
