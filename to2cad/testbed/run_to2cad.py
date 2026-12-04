@@ -190,7 +190,8 @@ def times(rows):
     """Mean seconds per stage of each generator, over its cases with stage times; the stages in their usual order,
     the largest share of the time marked."""
     order = ['load', 'wires', 'ellipsoids', 'rods', 'heightfield', 'symmetry', 'prism', 'oblique', 'revolve',
-             'revolve+cuts', 'freeform', 'hybrid', 'general', 'check', 'CQ script', 'SW script']
+             'revolve+cuts', 'freeform', 'hybrid', 'general', 'heal+mesh', 'check', 'volume', 'readback', 'CQ script',
+             'SW script']
     by = defaultdict(list)
     for r in rows:
         if r.get('stages'):
@@ -242,10 +243,12 @@ def main():
                 or (a.skip_failed and verdict(r) == 'failed')]                      # cases' rows too
         with open(res, 'w') as f:
             f.writelines(json.dumps(r) + '\n' for r in rows)
-    if a.report:
-        return report(rows, os.path.join(od, 'to2cad_report.txt'))
-    if a.times:
-        return times(rows)
+    if a.report or a.times:
+        if a.report:
+            report(rows, os.path.join(od, 'to2cad_report.txt'))
+        if a.times:
+            times(rows)
+        return
     if a.retry:                                  # the cases whose last result is one of these run again
         names = [x for x in a.retry if not re.fullmatch(r'[0-9.eE+-]+', x)]
         above = [float(x) for x in a.retry if re.fullmatch(r'[0-9.eE+-]+', x)]

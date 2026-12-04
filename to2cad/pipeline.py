@@ -225,12 +225,13 @@ def run(path, o: Options, log=None, mesh=None):
         res.deviation.update(volume_ref=float(mesh.volume), volume_model=float(chk["volume"]))
     else:
         from to2cad.core import heal_via_step
-        res.shape = heal_via_step(res.shape)
-        from to2cad.exact.brep_helpers import clean_mesh
-        clean_mesh(res.shape)
-        res.valid = res.shape.isValid()          # checked before meshing (the mesh leaves edge polygons)
-        from to2cad.core import shape_to_mesh_checked
-        res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
+        with stage("heal+mesh"):
+            res.shape = heal_via_step(res.shape)
+            from to2cad.exact.brep_helpers import clean_mesh
+            clean_mesh(res.shape)
+            res.valid = res.shape.isValid()      # checked before meshing (the mesh leaves edge polygons)
+            from to2cad.core import shape_to_mesh_checked
+            res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
         with stage("check"):
             res.deviation = deviation(mesh, res.mesh)
         if any(res.extras.get(k) is not None for k in ("heightfield", "quadshell", "freeform", "split")):
@@ -252,12 +253,14 @@ def run(path, o: Options, log=None, mesh=None):
             # plates): the volume check uses the volume of the surface through the STL's vertices instead
             if len(mesh.faces) <= 20000:
                 from to2cad.codegen.exact import surface_volume
-                vs, sag = surface_volume(mesh, res.shape)
+                with stage("volume"):
+                    vs, sag = surface_volume(mesh, res.shape)
                 log(f"  STL volume {mesh.volume:.2f}, with the chord error over each triangle "
                     f"{vs:.2f} mm^3 (largest chord error {sag:.4f} mm)")
                 from to2cad.core import mass_props
                 res.deviation["volume_ref"] = vs
-                res.deviation["volume_model"] = float(mass_props(res.shape)[0])   # exact, not of its mesh
+                with stage("volume"):
+                    res.deviation["volume_model"] = float(mass_props(res.shape)[0])   # exact, not of its mesh
         if merged and res.mode == "exact":
             # the union of overlapping shells keeps faces where the shells meet inside the part; points on
             # them lie inside the model and far from its surface, and are not counted against it
@@ -279,7 +282,8 @@ def run(path, o: Options, log=None, mesh=None):
     res.extras["symmetry"] = sym_report
     if res.mode == "exact":
         from to2cad.core import step_readback
-        res.extras["step_readback"] = step_readback(res.shape)
+        with stage("readback"):
+            res.extras["step_readback"] = step_readback(res.shape)
         if res.extras["step_readback"]:
             log("  STEP: " + res.extras["step_readback"])
     res.extras["rejected"] = rejection(res, tol, o) if res.mode == "exact" else None
@@ -339,7 +343,8 @@ def save(res, path, o, log=print, out_dir=None):
         return [f]
     if o.export_step:
         f = os.path.join(out_dir, stem + ".step")
-        res.shape.exportStep(f)
+        with stage("readback"):
+            res.shape.exportStep(f)
         files.append(f)
     if o.export_stl:
         f = os.path.join(out_dir, stem + ".stl")

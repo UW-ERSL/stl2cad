@@ -48,9 +48,14 @@ def default_tolerance(mesh):
 
 
 def closest_distance(mesh, pts, chunk=500):
-    """Distance from each point to the mesh surface, queried in chunks: one trimesh query over
-    many points against long thin facets built candidate arrays of several GB (WedgeHoles)."""
+    """Exact distance from each point to the mesh surface: VTK's cell locator (vtkStaticCellLocator, the nearest
+    triangle in a C++ tree; 10x faster than trimesh, whose result is up to 1e-5 mm too large where it misses the
+    nearest triangle), else trimesh."""
     pts = np.asarray(pts, float)
+    try:
+        return _closest_distance_vtk(mesh, pts)
+    except ImportError:
+        pass
     out = np.empty(len(pts))
     # long facets (a rod meshed end to end) have large bounding boxes, so every query tests many of them:
     # split them first (the surface, and so every distance, is unchanged; 3x faster on rod frames)
@@ -61,6 +66,29 @@ def closest_distance(mesh, pts, chunk=500):
     for i in range(0, len(pts), chunk):
         _, out[i:i + chunk], _ = trimesh.proximity.closest_point(mesh, pts[i:i + chunk])
     return out
+
+
+def _closest_distance_vtk(mesh, pts):
+    import vtk
+    from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+    F = np.asarray(mesh.faces, np.int64)
+    vp = vtk.vtkPoints()
+    vp.SetData(numpy_to_vtk(np.ascontiguousarray(mesh.vertices, float), deep=True))
+    cells = vtk.vtkCellArray()
+    cells.SetData(numpy_to_vtkIdTypeArray(np.arange(0, 3 * len(F) + 1, 3, dtype=np.int64), deep=True),
+                  numpy_to_vtkIdTypeArray(np.ascontiguousarray(F.ravel()), deep=True))
+    pd = vtk.vtkPolyData()
+    pd.SetPoints(vp)
+    pd.SetPolys(cells)
+    loc = vtk.vtkStaticCellLocator()
+    loc.SetDataSet(pd)
+    loc.BuildLocator()
+    c, cid, sid, d2 = [0.0, 0.0, 0.0], vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
+    out = np.empty(len(pts))
+    for i, p in enumerate(pts.tolist()):
+        loc.FindClosestPoint(p, c, cid, sid, d2)
+        out[i] = float(d2)
+    return np.sqrt(out)
 
 
 def deviation(reference, model, n=30000, seed=0):
@@ -120,7 +148,10 @@ def step_readback(shape):
         os.remove(path)
     if len(back.Solids()) != len(shape.Solids()):
         return f"the STEP file reads back as {len(back.Solids())} solid(s), not {len(shape.Solids())}"
-    v0, v1 = mass_props(shape)[0], mass_props(back)[0]
+    # the same geometry gives the same fixed-order Gauss volume (Volume()): when the two agree to 1e-9, the read-back
+    # is the same solid and its adaptive volume (7 s on a dome) is not needed; otherwise both are integrated
+    q0, q1 = float(shape.Volume()), float(back.Volume())
+    v0, v1 = (q0, q1) if abs(q1 - q0) <= 1e-9 * max(abs(q0), 1.0) else (mass_props(shape)[0], mass_props(back)[0])
     if abs(v1 - v0) > 1e-6 * abs(v0):
         return f"the STEP file reads back with volume {v1:.2f} mm^3, not {v0:.2f}"
     if shape.isValid() and not back.isValid():
@@ -198,7 +229,23 @@ class Result:
     extras: dict = field(default_factory=dict)
 
 
+_MASS = {}
+
+
 def mass_props(shape, eps=1e-9):
+    """mass_props of a shape, kept for the same shape: the model is measured by the pipeline, the STEP read-back
+    and each script check (1.2 s each for a dome). The key is the shape's identity (its TShape and location); the
+    shape is kept with the result, so its identity cannot pass to a later shape."""
+    key = (hash(shape.wrapped), eps)
+    hit = _MASS.get(key)
+    if hit is None or not hit[0].wrapped.IsEqual(shape.wrapped):
+        if len(_MASS) > 64:
+            _MASS.clear()
+        hit = _MASS[key] = (shape, _mass_props(shape, eps))
+    return hit[1]
+
+
+def _mass_props(shape, eps=1e-9):
     """(volume, centre of mass) of a shape. CadQuery's Volume() and Center() (fixed-order Gauss
     integration) were 6.8 mm^3 off on a ring whose cross bore meets its outer cylinder
     (snapring). The volume is checked by Gauss-Kronrod integration (VolumePropertiesGK, whose
