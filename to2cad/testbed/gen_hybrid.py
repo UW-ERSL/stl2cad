@@ -294,11 +294,15 @@ def f_rod(rng, c, h, zt):
 
 
 def f_arch(rng, c, h, zt):
-    """One arch across the cell's diagonal, or two side by side."""
-    r = rng.uniform(2.5, 3.5)
-    ys = [0.0] if rng.random() < 0.5 else [-0.25, 0.25]
-    return [bent(rng, (c[0] - 0.8 * h[0], c[1] - 0.8 * h[1] + y * h[1], zt - 1),
-                 (c[0] + 0.8 * h[0], c[1] + 0.8 * h[1] + y * h[1], zt - 1), r, out=(0, 0, 1)) for y in ys]
+    """One arch across the cell's diagonal, or two side by side; every foot at least a quarter cell from the
+    cell's edges (inside the base)."""
+    r = rng.uniform(2.5, 3.2)
+    if rng.random() < 0.5:
+        ends = [((-0.75, -0.75), (0.75, 0.75))]
+    else:                                        # two arches, offset across the diagonal
+        ends = [((-0.5 + o, -0.5 - o), (0.5 + o, 0.5 - o)) for o in (-0.25, 0.25)]
+    return [bent(rng, (c[0] + a[0] * h[0], c[1] + a[1] * h[1], zt - 1), (c[0] + b[0] * h[0], c[1] + b[1] * h[1], zt - 1),
+                 r, out=(0, 0, 1)) for a, b in ends]
 
 
 def f_dome(rng, c, h, zt):

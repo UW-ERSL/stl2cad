@@ -272,12 +272,15 @@ def ellipsoid(e, spin=0):
     return s.transformGeometry(cq.Matrix([[*M[0], c[0]], [*M[1], c[1]], [*M[2], c[2]]]))
 
 
-def halfspace(p, size):
-    """Box of side 4 size below the plane n.x = d."""
+def halfspace(p, size, centre=(0.0, 0.0, 0.0)):
+    """Box of side 4 size below the plane n.x = d, centred on the plane at the foot of centre (the part's: a
+    box centred at the foot of the origin misses a part far from the origin)."""
     n = np.asarray(p["n"])
     u = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
     u /= np.linalg.norm(u)
-    pl = cq.Plane(origin=cq.Vector(*(n * p["d"])), xDir=cq.Vector(*u), normal=cq.Vector(*(-n)))
+    c = np.asarray(centre, float)
+    o = c - (n @ c - p["d"]) * n
+    pl = cq.Plane(origin=cq.Vector(*o), xDir=cq.Vector(*u), normal=cq.Vector(*(-n)))
     L = 4 * size
     return cq.Solid.makeBox(L, L, L, cq.Vector(-L / 2, -L / 2, 0)).moved(cq.Location(pl))
 
@@ -294,8 +297,9 @@ def build(data):
         if e["op"] == "cut":
             s = s.cut(ellipsoid(e, spin))
     H = None
+    c = np.mean([e["c"] for e in E], axis=0)
     for p in data["planes"]:
-        h = halfspace(p, data["size"])
+        h = halfspace(p, data["size"], c)
         H = h if H is None else H.intersect(h)
     if H is not None:
         s = s.intersect(H)

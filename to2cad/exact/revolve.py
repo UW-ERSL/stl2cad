@@ -381,6 +381,9 @@ def reconstruct_with_cuts(mesh, tol, log=print):
         if fit is None:
             continue
         L, rev = fit
+        if sum(len(x.edges) for x in L) > 120:   # a profile of hundreds of edges: not a turned part (and its
+            log("  revolve+cuts: the profile has too many edges")   # cuts ran out of memory, hybrid_031)
+            continue
         R = float(np.linalg.norm(mesh.vertices - c - np.outer((mesh.vertices - c) @ d, d), axis=1).max())
         out, solid = [], rev
         from to2cad.core import shape_to_mesh

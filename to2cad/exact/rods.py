@@ -406,7 +406,7 @@ def fit_bent(mesh, tol, log=print, n_samples=30000, hybrid=False):
         if len(X) < 40:
             continue
         mu = X.mean(0)
-        _, _, Vt = np.linalg.svd(X - mu)
+        _, _, Vt = np.linalg.svd(X - mu, full_matrices=False)
         Q = X - mu
         if np.linalg.norm(Q - np.outer(Q @ Vt[0], Vt[0]), axis=1).max() < 0.15 * r0:
             if hybrid:
@@ -468,8 +468,8 @@ def _grow_free_ends(V, rods, grow, on, tol):
     for i, (x, (dv, tv, f1, f2, st, sp)) in enumerate(zip(rods, grow)):
         cc, w, rh = x["arc"]
         r = x["r"]
-        free = [min(np.linalg.norm(np.asarray(x["ends"][k]) - e) for j, e in enumerate(E) if j // 2 != i)
-                > BENT_NODE_GAP * r for k in (0, 1)]
+        free = [min([np.linalg.norm(np.asarray(x["ends"][k]) - e) for j, e in enumerate(E) if j // 2 != i],
+                    default=np.inf) > BENT_NODE_GAP * r for k in (0, 1)]
         if not any(free):
             continue
         ont = np.abs(dv - r) < ON_SURFACE * tol

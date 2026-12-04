@@ -253,14 +253,127 @@ def _piece(mesh, piece, n, d, opts, log):
         return quadshell.build(md), "ellipsoids", md
     if not piece.is_watertight:
         return None, None, None
-    from to2cad.exact import exact
+    from to2cad.exact import exact, rods
+
+    def rod_piece():                             # rods or arches standing on the cut (a composed part's struts)
+        try:
+            return _rods_on_cut(piece, n, d, tol)
+        except Exception:
+            return None
     try:
-        r = exact.reconstruct(piece, dict(opts, symmetry_hint=None, before_general=None), spec=None, log=lambda *a: None)
+        r = exact.reconstruct(piece, dict(opts, symmetry_hint=None, before_general=rod_piece), spec=None,
+                              log=lambda *a: None)
     except Exception:
         return None, None, None
     if r is None or r.shape is None or not r.shape.isValid() or not r.extras.get("passed", False):
         return None, None, None
+    if r.extras.get("rods_cut") is not None:
+        return r.shape, "rods", r.extras["rods_cut"]
     return r.shape, "exact", r
+
+
+def _below(n, d, centre, size):
+    """A box of side 4 size on the side of the plane n.x = d away from n, centred at the foot of centre."""
+    from to2cad.exact.quadshell import _runtime
+    return _runtime()["halfspace"](dict(n=list(map(float, n)), d=float(d)), size, centre)
+
+
+def _rods_on_cut(piece, n, d, tol):
+    """Result for rods or arches standing on the cut plane n.x = d (their cross-sections there are the piece's
+    caps): the rods fitted with the cut's vertices counted as covered, each end near the cut carried on along
+    its axis until its disc lies past the cut, the frame built and cut back at the plane. None if they do not
+    make up the piece."""
+    from to2cad.core import Result
+    from to2cad.exact import rods as R, struts
+    n = np.asarray(n, float)
+    size = float(np.linalg.norm(piece.extents))
+    for found, gap in ((lambda: R.fit_rods(piece, tol, log=lambda *a: None), R.NODE_GAP),
+                       (lambda: R.fit_bent(piece, tol, log=lambda *a: None, hybrid=True), R.BENT_NODE_GAP)):
+        f = found()
+        if f is None:
+            continue
+        V, rods, on = f
+        on = on | (np.abs(V @ n - d) < 1e-6 * size)
+        model = R._assemble(V, rods, on, tol, lambda *a: None, time.time(), gap=gap)
+        if model is None:
+            continue
+        c = np.asarray(piece.centroid, float)
+        below = _below(n, d, c, size)
+        ok = True
+        for i, sg in enumerate(model["segs"]):
+            x = rods[i]
+            for k, key in ((0, "p0"), (1, "p1")):
+                e = np.asarray(x["ends"][k], float)
+                if not np.allclose(sg[key], e) or abs(e @ n - d) > 3 * x["r"]:
+                    continue                     # at a node, or an end away from the cut
+                # the end disc's edge shows above the cut (a rod entering at a slant): the end is its plane
+                ax = _Axis(x)
+                tt = ax.s0 if k == 0 else ax.s1
+                ft, fd = ax.param(np.asarray(piece.triangles_center))
+                Np = np.asarray(piece.face_normals)
+                al = np.einsum("ij,ij->i", Np, ax.tangent(ft))
+                disc = (np.abs(al) > 1 - 1e-6) & (fd < x["r"]) & (np.abs(ft - tt) < 2 * x["r"]) & \
+                    (al * (1 if k == 1 else -1) > 0) & (np.abs(Np @ n) < 1 - 1e-6)
+                if disc.any():
+                    sg[key] = ax.point(float(np.median(ft[disc])))
+                    continue
+                p = _extend_into(below, x, k, lambda *a: None)
+                if p is None:
+                    ok = False
+                    break
+                sg[key] = p
+            if not ok:
+                break
+            if x.get("arc") is not None:
+                sg["m"] = R._arc_mid(x["arc"], sg["p0"], sg["p1"], x["ends"])
+        if not ok:
+            continue
+        model["sequential"] = True
+        model["cut"] = dict(n=n.tolist(), d=float(d), size=size, centre=c.tolist())
+        shape = struts.build(model).cut(below).clean()
+        if not shape.isValid() or len(shape.Solids()) != 1:
+            continue
+        vol_err = abs(shape.Volume() / float(piece.volume) - 1)
+        if vol_err > 0.01:
+            continue
+        res = Result(shape=shape, mode="exact")
+        res.extras = dict(rods_cut=model, tolerance=tol, volume_error=vol_err, valid=True, passed=True)
+        return res
+    return None
+
+
+def _bodies(piece):
+    """The closed bodies of a piece (the features standing apart on a base, cut off with it), a void kept with
+    the body around it; or [piece] if any is open."""
+    B = piece.split(only_watertight=False)
+    if len(B) <= 1:
+        return [piece]
+    if not all(b.is_watertight for b in B):
+        return [piece]
+    B = sorted(B, key=lambda b: -np.prod(b.extents))
+    out = []
+    for b in B:
+        host = next((o for o in out if (b.bounds[0] >= o[0].bounds[0] - 1e-6).all()
+                     and (b.bounds[1] <= o[0].bounds[1] + 1e-6).all()), None)
+        if host is None:
+            out.append([b])
+        else:
+            host.append(b)
+    import trimesh
+    return [g[0] if len(g) == 1 else trimesh.util.concatenate(g) for g in out]
+
+
+def _fuse2(a, b):
+    """a and b fused into one valid solid holding the larger and most of the smaller, or None."""
+    for f in (lambda: a.fuse(b).clean(), lambda: b.fuse(a).clean(), lambda: a.fuse(b), lambda: b.fuse(a)):
+        try:                                     # OCC can drop a piece in one order (hybrid_031's script)
+            f = f()
+        except Exception:
+            continue
+        if f.isValid() and len(f.Solids()) == 1 and \
+                f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
+            return f
+    return None
 
 
 def split(mesh, opts, log=print):
@@ -287,34 +400,35 @@ def split(mesh, opts, log=print):
             continue
         if abs(front.volume + back.volume - mesh.volume) > 1e-6 * mesh.volume:
             continue
-        a, ka, pa = _piece(mesh, front, n, d, opts, log)
-        if a is None:
-            continue
-        b, kb, pb = _piece(mesh, back, n, d, opts, log)
-        if b is None:
-            continue
-        shape = None
-        for f in (lambda: b.fuse(a).clean(), lambda: a.fuse(b).clean(), lambda: b.fuse(a), lambda: a.fuse(b)):
-            try:                                   # OCC can drop a piece in one order (hybrid_031's script)
-                f = f()
-            except Exception:
+        built = []                               # each body on either side rebuilt on its own: on a composed
+        for side in (back, front):               # part, the base, and each feature standing on it
+            for body in _bodies(side):
+                sh, kind, pl = _piece(mesh, body, n, d, opts, log)
+                if sh is None:
+                    break
+                built.append((sh, kind, pl))
+            else:
                 continue
-            if f.isValid() and len(f.Solids()) == 1 and \
-                    f.Volume() > max(a.Volume(), b.Volume()) + 0.5 * min(a.Volume(), b.Volume()):
-                shape = f
-                break
-        if shape is None:
-            continue
-        vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
-        if vol_err > 0.01:
-            continue
-        log(f"  hybrid: cut at the plane {np.round(n, 4).tolist()} . x = {d:.4f} into two pieces ({kb} behind, "
-            f"{ka} in front), fused; volume error {100 * vol_err:.3f} % ({time.time() - t0:.1f}s)")
-        res = Result(shape=shape, mode="exact")
-        res.extras = dict(split=dict(n=n.tolist(), d=float(d), pieces=[(kb, pb), (ka, pa)]), tolerance=tol,
-                          volume_error=vol_err,
-                          valid=True, passed=True)
-        return res
+            break
+        else:
+            built.sort(key=lambda x: -x[0].Volume())
+            shape = built[0][0]
+            for sh, _, _ in built[1:]:
+                shape = _fuse2(shape, sh)
+                if shape is None:
+                    break
+            if shape is None:
+                continue
+            vol_err = abs(shape.Volume() / float(mesh.volume) - 1)
+            if vol_err > 0.01:
+                continue
+            kinds = ", ".join(k for _, k, _ in built)
+            log(f"  hybrid: cut at the plane {np.round(n, 4).tolist()} . x = {d:.4f} into {len(built)} pieces "
+                f"({kinds}), fused; volume error {100 * vol_err:.3f} % ({time.time() - t0:.1f}s)")
+            res = Result(shape=shape, mode="exact")
+            res.extras = dict(split=dict(n=n.tolist(), d=float(d), pieces=[(k, p) for _, k, p in built]),
+                              tolerance=tol, volume_error=vol_err, valid=True, passed=True)
+            return res
     return None
 
 
@@ -347,9 +461,12 @@ def _rods_on_base(mesh, opts, log=print):
     if res is not None:
         return res
     bent = R.fit_bent(mesh, opts["tol"], log=lambda *a: None, hybrid=True)
-    res = _rods_on_base1(mesh, opts, log, bent, R.BENT_NODE_GAP)
-    if res is None and bent is not None:              # straight rods and arcs together
-        res = _rods_on_base1(mesh, opts, log, _mixed(mesh, opts["tol"], bent), R.BENT_NODE_GAP)
+    if bent is None:
+        return None
+    # straight rods and arcs together first: with arcs alone, the straight rods would stay in the base
+    res = _rods_on_base1(mesh, opts, log, _mixed(mesh, opts["tol"], bent), R.BENT_NODE_GAP)
+    if res is None:
+        res = _rods_on_base1(mesh, opts, log, bent, R.BENT_NODE_GAP)
     return res
 
 
@@ -403,8 +520,11 @@ def _rods_on_base1(mesh, opts, log, found, gap):
         f"{int(keep.sum())} faces")
     from to2cad.exact import exact
     try:
-        bres = exact.reconstruct(sub, dict(opts, symmetry_hint=None, before_general=None), spec=None,
-                                log=lambda m: log("    base: " + str(m).strip()))
+        # the base itself may be a plate with a dome or other features on it (a composed part): split at a plane
+        bres = exact.reconstruct(sub, dict(opts, symmetry_hint=None,
+                                           before_general=lambda: split(sub, dict(opts, before_general=None),
+                                                                        lambda *a: None)),
+                                 spec=None, log=lambda m: log("    base: " + str(m).strip()))
     except Exception as e:
         log(f"  hybrid: the base was not rebuilt ({type(e).__name__})")
         return None
@@ -471,6 +591,9 @@ def cadquery_code(hy, name, tol, log=print):
     has no verified script."""
     from to2cad.codegen.exact import generate
     from to2cad.exact import struts
+    sp = hy["base"].extras.get("split") if hasattr(hy["base"], "extras") else None
+    if sp is not None:                           # the base is itself a split: its pieces and the frame, fused
+        return split_code(dict(sp, pieces=list(sp["pieces"]) + [("frame", hy["rods"])]), name, tol, log=log)
     base_code, kind, msg = generate(hy["base"], name + "_base", tol, log=log)
     if base_code is None:
         return None, "base: " + msg
@@ -499,10 +622,26 @@ if __name__ == "__main__":
 '''), "ok"
 
 
+def _rods_cut_code(model, name):
+    """Script of rods standing on a cut: the rod frame's own script, run, then cut back at the plane."""
+    from to2cad.exact import struts, quadshell
+    ct = model["cut"]
+    frame = struts.cadquery_code(model, name + "_frame")
+    halfspace = quadshell.RUNTIME.split("def build(")[0]
+    return ('"""' + f'{name}: rods standing on the plane {np.round(ct["n"], 6).tolist()} . x = {ct["d"]:.6f}, '
+            'cut back there."""\nimport sys\n\nimport cadquery as cq\nimport numpy as np\n\n'
+            "FRAME = " + repr(frame) + "\n" + halfspace +
+            "\n\nns = {'__name__': 'frame'}\nexec(FRAME, ns)\n"
+            f"CUT = dict(n={[float(v) for v in ct['n']]}, d={float(ct['d'])!r})\n"
+            f"part = ns['result'].cut(halfspace(CUT, {float(ct['size'])!r}, {[float(v) for v in ct['centre']]})).clean()\n"
+            "\nif __name__ == '__main__':\n"
+            "    cq.exporters.export(cq.Workplane().add(part), sys.argv[1] if len(sys.argv) > 1 else 'part.step')\n")
+
+
 def split_code(sp, name, tol, log=print):
     """CadQuery script of a split: each piece's own script, run and fused. None if a piece has none."""
     from to2cad.codegen.exact import generate
-    from to2cad.exact import quadshell
+    from to2cad.exact import quadshell, struts
     srcs = []
     for k, (kind, payload) in enumerate(sp["pieces"]):
         if kind == "ellipsoids":
@@ -515,13 +654,17 @@ def split_code(sp, name, tol, log=print):
                 if abs(abs(np.asarray(p["n"]) @ n) - 1) < 1e-6 and abs(abs(p["d"]) - abs(sp["d"])) < 1e-6:
                     p["d"] = float(p["d"]) + 1e-3
             code = quadshell.cadquery_code(md, f"{name}_piece{k + 1}")
+        elif kind == "rods":                     # rods standing on the cut: the frame's script, cut at the plane
+            code = _rods_cut_code(payload, f"{name}_piece{k + 1}")
+        elif kind == "frame":                    # a rod frame fused to the pieces (a base with rods on it)
+            code = struts.cadquery_code(payload, f"{name}_piece{k + 1}") + "\npart = result\n"
         else:
             code, _, msg = generate(payload, f"{name}_piece{k + 1}", tol, log=log)
             if code is None:
                 return None, f"piece {k + 1}: {msg}"
         srcs.append(code.replace("'''", '"""'))
-    head = (f'"""{name}: two pieces on either side of the plane {np.round(sp["n"], 6).tolist()} . x = '
-            f'{sp["d"]:.6f}, fused.\nGenerated by to2cad (hybrid). PIECES holds each piece\'s own script; each is '
+    head = (f'"""{name}: {len(srcs)} pieces, cut by the plane {np.round(sp["n"], 6).tolist()} . x = '
+            f'{sp["d"]:.6f} (a base and what stands on it), fused.\nGenerated by to2cad (hybrid). PIECES holds each piece\'s own script; each is '
             'run and its part taken."""\nimport sys\n\nimport cadquery as cq\n\nPIECES = [\n')
     body = "".join("r'''" + c + "''',\n" for c in srcs)
     return (head + body + ''']
