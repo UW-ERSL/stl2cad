@@ -18,6 +18,7 @@ from cadquery import Shape, Vector
 
 from to2cad.exact import brep_helpers as BH
 from to2cad.core import Result
+from to2cad.timing import stage
 from to2cad.mesh.primitives import perp_basis, unit
 from to2cad.mesh.segment import (Segmenter, cones_to_tori, refit_odd_regions, symmetric_consensus, decompose_revolutions, spheres_to_cylinders, facets_to_cylinders, reassign_faces, simplify_degenerate, snap_directions, snap_grid, snap_tangency,
                       summarize, symmetrize, unify_parallel)
@@ -482,6 +483,11 @@ def mark_holes(prims, mesh):
 
 
 def reconstruct(mesh, opts, spec=None, log=print):
+    with stage("general"):                       # its own time: the general path (the forms tried first, and
+        return _reconstruct(mesh, opts, spec, log)   # a hybrid, time themselves)
+
+
+def _reconstruct(mesh, opts, spec=None, log=print):
     """opts: dict with tol, kinds, allow_extrusion, allow_facets, snap_deg, angle_step, tangency,
     grid, margin, fuzzy."""
     tol = opts["tol"]
@@ -489,35 +495,41 @@ def reconstruct(mesh, opts, spec=None, log=print):
         f"{', spline extrusions' if opts.get('allow_extrusion') else ''}")
     if opts.get("prism25", True):
         from to2cad.exact import prism25
-        res = prism25.reconstruct(mesh, tol, log=log)
+        with stage("prism"):
+            res = prism25.reconstruct(mesh, tol, log=log)
         if res is not None:
             return res
         from to2cad.exact import oblique
         try:
-            res = oblique.reconstruct(mesh, tol, log=log)   # a prism along a direction slanted to its caps
+            with stage("oblique"):
+                res = oblique.reconstruct(mesh, tol, log=log)   # a prism along a direction slanted to its caps
         except Exception as e:                   # a construction failure: the next forms are tried
             log(f"  oblique prism: failed ({type(e).__name__}: {str(e)[:80]})")
             res = None
         if res is not None:
             return res
         from to2cad.exact import revolve
-        res = revolve.reconstruct(mesh, tol, log=log)    # a body of revolution: one revolved profile
+        with stage("revolve"):
+            res = revolve.reconstruct(mesh, tol, log=log)    # a body of revolution: one revolved profile
         if res is not None:
             return res
-        res = revolve.reconstruct_with_cuts(mesh, tol, log=log)   # with straight cuts across it
+        with stage("revolve+cuts"):
+            res = revolve.reconstruct_with_cuts(mesh, tol, log=log)   # with straight cuts across it
         if res is not None:
             return res
         if opts.get("freeform", True):         # two flat caps and a freeform side: fitted (an approximation)
             from to2cad.exact import freeform
             try:
-                res = freeform.reconstruct(mesh, tol, log=log)
+                with stage("freeform"):
+                    res = freeform.reconstruct(mesh, tol, log=log)
             except Exception as e:
                 log(f"  freeform side: failed ({type(e).__name__}: {str(e)[:80]})")
                 res = None
             if res is not None:
                 return res
     if opts.get("before_general") is not None:   # the hybrids: after the one-feature forms, before the general path
-        res = opts["before_general"]()
+        with stage("hybrid"):
+            res = opts["before_general"]()
         if res is not None:
             return res
     t = time.time()

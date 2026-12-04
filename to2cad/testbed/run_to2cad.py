@@ -16,7 +16,7 @@ to the diagonal); the report gives its median and maximum by generator, and the 
 no STEP, `failed` when no STEP was written otherwise (error or time limit), `built` otherwise. Results go to OUT/to2cad_results.jsonl (an interrupted run resumes;
 --redo starts over, for the generators given by --only if any); --report prints the summary by generator from the results file.
 
-Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--all] [--first N] [--retry failed ...] [--out OUT]
+Usage (from the repository root):  python -m to2cad.testbed.run_to2cad DIR [--jobs N] [--timeout S] [--redo] [--report] [--only GEN ...] [--all] [--first N] [--retry failed ...] [--skip-failed] [--no-sw] [--no-scripts] [--times] [--out OUT]
    DIR: data/exact-generated (or a part of it)
 """
 import argparse, glob, json, os, re, subprocess, sys, time
@@ -85,13 +85,13 @@ def truth_dir(case):
 
 
 def one(job):
-    case, rel, timeout, res = job
+    case, rel, timeout, res, flags = job
     tr = json.load(open(os.path.join(case, 'truth.json')))
     base = tr['step'][:-len('.step')]
     out = dict(case=rel, generator=tr.get('generator', base), type=tr.get('type'))
     t0 = time.time()
     cmd = [sys.executable, '-m', 'to2cad.cli', os.path.join(case, base + '_design.stl'), '--units', 'mm',
-           '--mode', 'exact', '--name', base, '-o', res]
+           '--mode', 'exact', '--name', base, '-o', res] + list(flags)
     try:
         os.makedirs(res, exist_ok=True)
         for g in glob.glob(os.path.join(res, base + '_*')):   # files of an earlier run would be read as this one's
@@ -105,6 +105,14 @@ def one(job):
     rep = os.path.join(res, base + '_report.txt')
     if os.path.exists(rep):
         out.update(parse_report(open(rep).read()))
+    if flags:
+        out['flags'] = list(flags)
+    lg = os.path.join(res, base + '.log')
+    if os.path.exists(lg):                       # the time of each stage (to2cad.timing)
+        m = re.search(r'^stage times \(s\): (.*)$', open(lg, errors='ignore').read(), re.M)
+        if m:
+            out['stages'] = {k: float(v) for k, v in
+                             (x.rsplit(' ', 1) for x in m.group(1).split(', ') if ' ' in x)}
     step = os.path.join(res, base + '.step')
     if os.path.exists(step):
         # in its own process with a time limit: a comparison that hung (or a worker that died) stopped the run
@@ -178,6 +186,29 @@ COMPARE_TIMEOUT = 300
 DEFERRED = ['dome_struts', 'dome_arches', 'plate_struts_dome', 'plate_arches_dome', 'truss_arches']
 
 
+def times(rows):
+    """Mean seconds per stage of each generator, over its cases with stage times; the stages in their usual order,
+    the largest share of the time marked."""
+    order = ['load', 'wires', 'ellipsoids', 'rods', 'heightfield', 'symmetry', 'prism', 'oblique', 'revolve',
+             'revolve+cuts', 'freeform', 'hybrid', 'general', 'check', 'CQ script', 'SW script']
+    by = defaultdict(list)
+    for r in rows:
+        if r.get('stages'):
+            by[r['generator']].append(r)
+    names = [k for k in order if any(k in r['stages'] for rs in by.values() for r in rs)]
+    names += sorted({k for rs in by.values() for r in rs for k in r['stages']} - set(names))
+    print('%-20s %4s %7s ' % ('generator', 'n', 'total') + ' '.join('%9s' % k[:9] for k in names))
+    for g in sorted(by):
+        rs = by[g]
+        m = {k: sum(r['stages'].get(k, 0.0) for r in rs) / len(rs) for k in names}
+        tot = sum(r['seconds'] for r in rs) / len(rs)
+        big = max(m, key=m.get)
+        print('%-20s %4d %7.1f ' % (g, len(rs), tot) +
+              ' '.join(('%8.1f*' if k == big else '%9.1f') % m[k] for k in names))
+    print('mean seconds per case; total: the whole time of a case (with starting Python and comparing); * the largest '
+          'stage')
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--compare':       # one comparison, as JSON (see one())
         print(json.dumps(compare(sys.argv[2], sys.argv[3])))
@@ -193,18 +224,28 @@ def main():
     ap.add_argument('--retry', nargs='*', help='run again the cases whose result is one of these (failed, rejected); '
                     'a number: also the built cases with an error above it')
     ap.add_argument('--out', help='output folder (default: the mirror of DIR under out/, see to2cad.paths)')
+    ap.add_argument('--skip-failed', action='store_true', help='with --redo: keep the cases that failed last time '
+                    '(mostly at the time limit) as they are, not run again')
+    ap.add_argument('--no-sw', action='store_true', help='no SolidWorks script (nor its stand-in check)')
+    ap.add_argument('--no-scripts', action='store_true', help='no CadQuery or SolidWorks script: the model only '
+                    '(a quick run while tuning a detector)')
+    ap.add_argument('--times', action='store_true', help='print the mean time per stage of each generator, '
+                    'from the last results (to2cad.timing), and stop')
     a = ap.parse_args()
     from to2cad.paths import out_for
     od = a.out or out_for(a.dir)
     os.makedirs(od, exist_ok=True)
     res = os.path.join(od, 'to2cad_results.jsonl')
     rows = [json.loads(l) for l in open(res)] if os.path.exists(res) else []
-    if a.redo:                                   # with --only, the other generators' rows are kept
-        rows = [r for r in rows if a.only and r.get('generator') not in a.only]
+    if a.redo:                                   # with --only, the other generators' rows are kept; with
+        rows = [r for r in rows if (a.only and r.get('generator') not in a.only)   # --skip-failed, the failed
+                or (a.skip_failed and verdict(r) == 'failed')]                      # cases' rows too
         with open(res, 'w') as f:
             f.writelines(json.dumps(r) + '\n' for r in rows)
     if a.report:
         return report(rows, os.path.join(od, 'to2cad_report.txt'))
+    if a.times:
+        return times(rows)
     if a.retry:                                  # the cases whose last result is one of these run again
         names = [x for x in a.retry if not re.fullmatch(r'[0-9.eE+-]+', x)]
         above = [float(x) for x in a.retry if re.fullmatch(r'[0-9.eE+-]+', x)]
@@ -217,6 +258,7 @@ def main():
         rows = keep
         with open(res, 'w') as f:
             f.writelines(json.dumps(r) + '\n' for r in rows)
+    flags = (['--no-solidworks'] if a.no_sw or a.no_scripts else []) + (['--no-script'] if a.no_scripts else [])
     done = {r['case'] for r in rows}
     cases = []
     for t in sorted(glob.glob(os.path.join(a.dir, '**', 'truth.json'), recursive=True)):
@@ -227,7 +269,7 @@ def main():
         if a.first is not None and tr.get('seed', 0) >= a.first:
             continue
         if 'step' in tr and rel not in done and (not a.only or tr.get('generator') in a.only) and not deferred:
-            cases.append((c, rel, a.timeout, os.path.join(od, rel)))
+            cases.append((c, rel, a.timeout, os.path.join(od, rel), flags))
     print('%d to rebuild, %d done, %d jobs' % (len(cases), len(rows), a.jobs), flush=True)
     # a process pool that raises (BrokenProcessPool) when a worker dies, where multiprocessing.Pool waited
     from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -251,11 +293,13 @@ def main():
             e = error(out)
             sw = ('yes' if out.get('solidworks') else 'unchecked' if out.get('solidworks_no_check')
                   else 'partial' if out.get('solidworks_cq_failed') else 'no')
-            print(line % (out['case'], '%.1e' % e if e is not None else out['result'],
-                          cq_tag.get(out.get('script'), 'no'), sw, '%.0fs' % out['seconds']), flush=True)
+            cq = '-' if '--no-script' in flags else cq_tag.get(out.get('script'), 'no')
+            sw = '-' if '--no-solidworks' in flags else sw
+            print(line % (out['case'], '%.1e' % e if e is not None else out['result'], cq, sw,
+                          '%.0fs' % out['seconds']), flush=True)
     print('%d/%d completed in this round: %d built, %d rejected, %d failed' % (
         sum(done_now.values()), len(cases), done_now['built'], done_now['rejected'], done_now['failed']))
-    print('CQ: yes = a feature script (or a fitted surface, mass), partial = a construction script (the fitted '
+    print('CQ, SW: - = not asked for (--no-scripts, --no-sw); CQ: yes = a feature script (or a fitted surface, mass), partial = a construction script (the fitted '
           'surfaces, trimmed and sewn), no = none;\nSW: yes = checked on the CadQuery API stand-in, unchecked = '
           'written without that check (height fields), partial = written, the stand-in check failed (plates), '
           'no = none\n')

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 
 from to2cad.core import Log, default_tolerance, deviation, format_deviation, load_mesh, shape_to_mesh
+from to2cad.timing import stage
 from to2cad.mesh.symmetry import detect, group_matrices, spec_from_options
 
 
@@ -99,12 +100,14 @@ def run(path, o: Options, log=None, mesh=None):
     log = Log(log)
     t0 = time.time()
     if mesh is None:
-        mesh = load_mesh(path, o.units)
+        with stage("load"):
+            mesh = load_mesh(path, o.units)
     log(f"loaded {os.path.basename(path)}: {len(mesh.faces)} triangles, extents "
         f"{np.round(mesh.extents, 3).tolist()} mm, watertight={mesh.is_watertight}")
     from to2cad.core import merge_overlapping
     raw = mesh
-    mesh = merge_overlapping(mesh, log)
+    with stage("load"):
+        mesh = merge_overlapping(mesh, log)
     merged = mesh is not raw
     tol = o.tolerance or default_tolerance(mesh)
     # symmetry is found after the wire and rod-frame detectors, which do not use it (12 s on a rod frame)
@@ -115,7 +118,8 @@ def run(path, o: Options, log=None, mesh=None):
     if mode in ("auto", "exact") and o.wires and cf_ < 0.5:      # wire parts have little flat area
         from to2cad.exact import wires
         try:
-            res = wires.reconstruct(mesh, tol, log=log)
+            with stage("wires"):
+                res = wires.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  wires: failed ({type(e).__name__}: {e})")
             res = None
@@ -124,7 +128,8 @@ def run(path, o: Options, log=None, mesh=None):
     if res is None and mode in ("auto", "exact") and o.quadshell:     # ellipsoids clipped by planes
         from to2cad.exact import quadshell
         try:
-            res = quadshell.reconstruct(mesh, tol, log=log)
+            with stage("ellipsoids"):
+                res = quadshell.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  ellipsoid shell: failed ({type(e).__name__}: {e})")
             res = None
@@ -135,7 +140,8 @@ def run(path, o: Options, log=None, mesh=None):
     if res is None and mode in ("auto", "exact") and o.rods and (cf_ < 0.25 or _largest_flat(mesh) < 0.01):
         from to2cad.exact import rods
         try:
-            res = rods.reconstruct(mesh, tol, log=log)
+            with stage("rods"):
+                res = rods.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  rods: failed ({type(e).__name__}: {e})")
             res = None
@@ -144,14 +150,16 @@ def run(path, o: Options, log=None, mesh=None):
     if res is None and mode in ("auto", "exact") and o.heightfield:   # a plate between four flat sides
         from to2cad.exact import heightfield
         try:
-            res = heightfield.reconstruct(mesh, tol, log=log)
+            with stage("heightfield"):
+                res = heightfield.reconstruct(mesh, tol, log=log)
         except Exception as e:
             log(f"  height field: failed ({type(e).__name__}: {e})")
             res = None
         if res is not None:
             mode = "exact"
     if res is None:
-        spec, sym_report = resolve_symmetry(mesh, o, tol, log)
+        with stage("symmetry"):
+            spec, sym_report = resolve_symmetry(mesh, o, tol, log)
     if res is None and mode == "auto":
         mode = "exact" if cf_ > 0.3 else "smooth"
         log(f"auto mode: coplanar-area fraction {cf_:.2f} -> {mode}")
@@ -223,7 +231,8 @@ def run(path, o: Options, log=None, mesh=None):
         res.valid = res.shape.isValid()          # checked before meshing (the mesh leaves edge polygons)
         from to2cad.core import shape_to_mesh_checked
         res.mesh = shape_to_mesh_checked(res.shape, max(2e-4 * diag, 0.25 * tol), 0.25, log=log)
-        res.deviation = deviation(mesh, res.mesh)
+        with stage("check"):
+            res.deviation = deviation(mesh, res.mesh)
         if any(res.extras.get(k) is not None for k in ("heightfield", "quadshell", "freeform", "split")):
             # the curved faces of a height field (ruled B-spline patches) or an ellipsoid are tessellated coarsely, in the STL
             # and in the model's mesh alike (OCC: triangles up to 0.5 mm off the surface at a 0.02 mm deflection):
@@ -233,7 +242,8 @@ def run(path, o: Options, log=None, mesh=None):
             V = np.asarray(mesh.vertices, float)
             if len(V) > 3000:
                 V = V[np.random.default_rng(0).choice(len(V), 3000, replace=False)]
-            dd = _exact_distances(V, res.shape)
+            with stage("check"):
+                dd = _exact_distances(V, res.shape)
             res.deviation["ref_to_model"] = dict(mean=float(dd.mean()), median=float(np.median(dd)),
                                                  p95=float(np.percentile(dd, 95)), max=float(dd.max()))
             res.deviation["model_to_ref_unused"] = True
@@ -324,6 +334,8 @@ def save(res, path, o, log=print, out_dir=None):
         with open(f, "w") as fh:
             fh.write(res.report + "\n\noptions:\n" + o.to_json() + "\n")
         log("saved: " + f)
+        from to2cad.timing import line
+        log(line())
         return [f]
     if o.export_step:
         f = os.path.join(out_dir, stem + ".step")
@@ -361,7 +373,8 @@ def save(res, path, o, log=print, out_dir=None):
     elif o.export_script and res.mode == "exact":
         from to2cad.codegen.exact import generate
         t0 = time.time()
-        code, kind, msg = generate(res, stem, res.extras.get("tolerance", 0.1), log=log)
+        with stage("CQ script"):
+            code, kind, msg = generate(res, stem, res.extras.get("tolerance", 0.1), log=log)
         if code is not None:
             f = os.path.join(out_dir, stem + "_cadquery.py")
             with open(f, "w") as fh:
@@ -405,9 +418,11 @@ def save(res, path, o, log=print, out_dir=None):
             # both default-direction conventions for cuts and bosses must give the same part
             # rod frames and height fields: 3D lines, sweeps and spline sections, no sketch dimensions
             dims = res.extras.get("rods") is None and res.extras.get("heightfield") is None
-            ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False, dims=dims)
-            ok2, m2 = (ok1, m1) if not dims else verify_with_standin(code, res.shape, tol_, cut_reversed=False,
-                                                                     boss_reversed=True)
+            with stage("SW script"):
+                ok1, m1 = verify_with_standin(code, res.shape, tol_, cut_reversed=True, boss_reversed=False,
+                                              dims=dims)
+                ok2, m2 = (ok1, m1) if not dims else verify_with_standin(code, res.shape, tol_, cut_reversed=False,
+                                                                         boss_reversed=True)
         # plates turned by angles that are not quarter turns: the stand-in's booleans (OCC) can be wrong
         # where plates meet on coincident faces, so a wrong shape there does not reject the script; it is
         # written and marked "CadQuery check failed" (SolidWorks' own volume checks still run in it)
@@ -436,4 +451,6 @@ def save(res, path, o, log=print, out_dir=None):
                  str(res.extras.get("symmetry", "")) + "\n")
     files.append(f)
     log("saved: " + ", ".join(files))
+    from to2cad.timing import line
+    log(line())
     return files
