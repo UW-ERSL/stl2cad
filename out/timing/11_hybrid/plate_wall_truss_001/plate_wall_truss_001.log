@@ -1,0 +1,32 @@
+loaded plate_wall_truss_001_design.stl: 1422 triangles, extents [127.442, 76.465, 76.465] mm, watertight=True
+symmetry (detected): detected: none  (group order 1, max element error 0.0000 mm, threshold 0.3343)
+exact mode: tolerance 0.0836 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.899)
+  2.5D: trying the x axis (90.3 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.903)
+  2.5D: trying the z axis (87.1 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.871)
+  2.5D: trying the y axis (86.9 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.869)
+  revolve: no axis with equal perpendicular moments
+  hybrid: 3 rod(s), 0 node sphere(s) on a base of 348 faces
+    base: exact mode: tolerance 0.0836 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+    base: snapping: 0 of 2 loop(s) snapped to clean geometry
+    base: 2.5D along x: 3 levels, 2 extrusion(s) and 0 cut(s), 0 revolved feature(s), 9 profile edges, volume error 0.000 %, max distance mesh->model 0.0000 mm, model->mesh 0.0000 mm, valid=True (0.3s)
+  hybrid: base and 3 rod(s) fused, volume error 0.004 % (0.5s)
+mode: exact
+tolerance: 0.0836 mm
+symmetry imposed: none
+solid valid: True, faces: 15
+deviation:
+  ref_to_model  mean 0.0005  median 0.0000  p95 0.0037  max 0.0364 mm
+  model_to_ref  mean 0.0005  median 0.0000  p95 0.0036  max 0.0345 mm
+  volume ref 75646.48  model 75628.81 mm^3  (-0.02 %)
+time: 20.4 s
+script: feature script, verified: volume 0.0003 %, max distance 0.0025 mm (9.4s)
+saved: out/timing\11_hybrid/plate_wall_truss_001\plate_wall_truss_001.step, out/timing\11_hybrid/plate_wall_truss_001\plate_wall_truss_001.stl, out/timing\11_hybrid/plate_wall_truss_001\plate_wall_truss_001_cadquery.py, out/timing\11_hybrid/plate_wall_truss_001\plate_wall_truss_001_report.txt
+stage times (s): symmetry 11.0, prism 0.7, hybrid 4.0, heal+mesh 0.1, check 0.8, readback 0.1, CQ script 9.4

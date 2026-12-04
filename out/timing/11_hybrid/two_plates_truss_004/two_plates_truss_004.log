@@ -1,0 +1,36 @@
+loaded two_plates_truss_004_design.stl: 3188 triangles, extents [146.422, 127.987, 102.468] mm, watertight=True
+symmetry (detected): detected: none  (group order 1, max element error 0.0000 mm, threshold 0.4396)
+exact mode: tolerance 0.1099 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.879)
+  2.5D: trying the z axis (88.8 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.888)
+  2.5D: trying the x axis (88.0 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.880)
+  2.5D: trying the y axis (88.0 % of the area)
+  2.5D: off-axis boss is closed at both ends
+  2.5D: no prism axis (best face fraction 0.880)
+  revolve: no axis with equal perpendicular moments
+  hybrid: cut at the plane [-0.0, -0.0, -1.0] . x = -98.4540 into 2 pieces (exact, exact), fused; volume error 0.039 % (49.7s)
+  STL vertices to the model's faces: max 0.0041 mm (exact distances)
+  STL volume 167698.85, with the chord error over each triangle 167750.23 mm^3 (largest chord error 0.0784 mm)
+mode: exact
+tolerance: 0.1099 mm
+symmetry imposed: none
+solid valid: True, faces: 23
+deviation:
+  ref_to_model  mean 0.0012  median 0.0000  p95 0.0035  max 0.0041 mm
+  model_to_ref  mean 0.0016  median 0.0000  p95 0.0032  max 2.3501 mm
+  volume ref 167750.23  model 167764.99 mm^3  (+0.01 %)
+time: 69.5 s
+  plates: 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+  plates (trimmed to the box): 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+  plates: 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+  plates (trimmed to the box): 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+  plates: 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+  plates (trimmed to the box): 1 plate(s) do not make up the solid (outside the solid 0.0000 %, uncovered 19.7500 %, sampled)
+script: not written (split script surfaces differ by up to 0.3013 mm)
+saved: out/timing\11_hybrid/two_plates_truss_004\two_plates_truss_004.step, out/timing\11_hybrid/two_plates_truss_004\two_plates_truss_004.stl, out/timing\11_hybrid/two_plates_truss_004\two_plates_truss_004_report.txt
+stage times (s): ellipsoids 0.1, symmetry 7.7, prism 10.9, general 35.1, hybrid 9.0, heal+mesh 0.2, check 2.2, volume 0.6, readback 0.2, CQ script 57.5

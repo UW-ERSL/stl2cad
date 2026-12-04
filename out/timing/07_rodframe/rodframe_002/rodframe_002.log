@@ -1,0 +1,16 @@
+loaded rodframe_002_design.stl: 42794 triangles, extents [98.847, 97.185, 76.743] mm, watertight=True
+  wires: round section r 2.901, but centre lines are not on one cylinder (spread 9.06)
+  rods: 9 rods, radii 2.90201; 7 nodes, 7 sphere(s) r 4.35302 (6.4s)
+mode: exact
+tolerance: 0.0792 mm
+symmetry imposed: none
+solid valid: True, faces: 16
+deviation:
+  ref_to_model  mean 0.0031  median 0.0015  p95 0.0149  max 0.0684 mm
+  model_to_ref  mean 0.0031  median 0.0015  p95 0.0150  max 0.0654 mm
+  volume ref 15795.21  model 15763.42 mm^3  (-0.20 %)
+time: 16.9 s
+script: feature script, verified: volume 0.0000 %, max distance 0.0016 mm (8.7s)
+SolidWorks script: checked on the CadQuery API stand-in (API stand-in: volume 0.0000 %, max distance 0.0025 mm) (15.6s)
+saved: out/timing\07_rodframe/rodframe_002\rodframe_002.step, out/timing\07_rodframe/rodframe_002\rodframe_002.stl, out/timing\07_rodframe/rodframe_002\rodframe_002_cadquery.py, out/timing\07_rodframe/rodframe_002\rodframe_002_solidworks.py, out/timing\07_rodframe/rodframe_002\rodframe_002_report.txt
+stage times (s): load 0.2, wires 0.6, ellipsoids 1.0, rods 10.9, heal+mesh 0.6, check 3.1, readback 0.6, CQ script 8.7, SW script 15.1

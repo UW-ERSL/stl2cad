@@ -1,0 +1,21 @@
+loaded curved_008_design.stl: 166446 triangles, extents [70.213, 70.213, 85.458] mm, watertight=True
+  wires: 5 right-handed helices, pitch 338.3
+  wires: helices explain 65 % of the centre points; not a wire part
+  rods: 47784 vertices lie on no rod or node sphere (e.g. [23.15  16.679 33.478])
+  rods: a run of centre points is not a circular arc (off by 0.615 mm)
+symmetry (detected): detected: C5 about frame axis x  (group order 5, max element error 0.0050 mm, threshold 0.2620)
+exact mode: detected symmetry is reported, not imposed (choose 'Impose' to enforce it)
+exact mode: tolerance 0.0655 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  2.5D along x with 23 slanted planar face(s)
+  2.5D along x with 6 edge blend(s)
+  snapping: 5 of 11 loop(s) snapped to clean geometry
+  2.5D: a slanted face at a compound angle
+  snapping: 0 of 2 loop(s) snapped to clean geometry
+  revolve about z: 2 profile loop(s), 30 edges, volume error 3.596 %, max distance mesh->model 27.3873 mm, model->mesh 13.2526 mm, valid=True (19.3s)
+  revolve: checks failed
+  hybrid: the base's boundary touches itself
+  hybrid: the base does not close
+  hybrid: the base's boundary touches itself
+  hybrid: the base does not close
+  hybrid: the base's boundary touches itself
+  hybrid: the base does not close

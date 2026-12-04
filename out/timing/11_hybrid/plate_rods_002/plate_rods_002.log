@@ -1,0 +1,32 @@
+loaded plate_rods_002_design.stl: 16346 triangles, extents [105.993, 121.142, 105.416] mm, watertight=True
+symmetry (detected): detected: none  (group order 1, max element error 0.0000 mm, threshold 0.3848)
+exact mode: tolerance 0.0962 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+  2.5D: no prism axis (best face fraction 0.593)
+  2.5D: trying the z axis (61.6 % of the area)
+  2.5D: off-axis patch of 370 faces is not a cylinder
+  2.5D: no prism axis (best face fraction 0.616)
+  2.5D: trying the y axis (59.1 % of the area)
+  2.5D: off-axis patch of 333 faces is not a cylinder
+  2.5D: no prism axis (best face fraction 0.591)
+  2.5D: trying the x axis (59.1 % of the area)
+  2.5D: off-axis patch of 291 faces is not a cylinder
+  2.5D: no prism axis (best face fraction 0.591)
+  revolve: no axis with equal perpendicular moments
+  freeform side: 7185 facet(s) fold over about the axis
+  hybrid: 10 rod(s), 2 node sphere(s) on a base of 1936 faces
+    base: exact mode: tolerance 0.0962 mm, surfaces plane, cylinder, cone, sphere, torus, spline extrusions
+    base: snapping: 0 of 3 loop(s) snapped to clean geometry
+    base: 2.5D along z: 2 levels, 1 extrusion(s) and 2 cut(s), 0 revolved feature(s), 6 profile edges, volume error 0.001 %, max distance mesh->model 0.0000 mm, model->mesh 0.0026 mm, valid=True (0.4s)
+  hybrid: base and 10 rod(s) fused, volume error 0.020 % (2.4s)
+mode: exact
+tolerance: 0.0962 mm
+symmetry imposed: none
+solid valid: True, faces: 29
+deviation:
+  ref_to_model  mean 0.0016  median 0.0000  p95 0.0067  max 0.0742 mm
+  model_to_ref  mean 0.0016  median 0.0000  p95 0.0068  max 0.0952 mm
+  volume ref 117292.60  model 117224.99 mm^3  (-0.06 %)
+time: 22.7 s
+script: feature script, verified: volume 0.0004 %, max distance 0.0033 mm (11.1s)
+saved: out/timing\11_hybrid/plate_rods_002\plate_rods_002.step, out/timing\11_hybrid/plate_rods_002\plate_rods_002.stl, out/timing\11_hybrid/plate_rods_002\plate_rods_002_cadquery.py, out/timing\11_hybrid/plate_rods_002\plate_rods_002_report.txt
+stage times (s): load 0.1, ellipsoids 0.3, symmetry 8.0, prism 2.4, oblique 0.1, freeform 0.1, hybrid 5.6, heal+mesh 0.5, check 1.8, readback 0.5, CQ script 11.1
